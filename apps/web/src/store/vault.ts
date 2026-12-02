@@ -4,8 +4,8 @@ interface VaultState {
   dek: CryptoKey | null;
   userId: string | null;
   unlocked: boolean;
-  unlockMethod: "passphrase" | "recovery" | null;
-  setUnlocked: (userId: string, dek: CryptoKey, method?: "passphrase" | "recovery") => void;
+  unlockMethod: "passphrase" | "recovery" | "device" | null;
+  setUnlocked: (userId: string, dek: CryptoKey, method?: "passphrase" | "recovery" | "device") => void;
   lock: () => void;
 }
 

@@ -7,6 +7,7 @@ import {
   deriveKek,
   encryptPage,
   rewrapDek,
+  unwrapDekBytes,
   unwrapDek,
   verifyPassphrase
 } from "@vault-tree/crypto";
@@ -16,6 +17,7 @@ import { workerDecryptPage } from "../lib/cryptoWorker";
 import { clearSecret, rememberSecret } from "../lib/sessionSecret";
 import { getVaultMeta, updateVaultMeta, type VaultMetaRow } from "../lib/vaultMeta";
 import { useVaultStore } from "../store/vault";
+import { hasDeviceUnlock, registerDeviceUnlock, removeDeviceUnlock } from "../lib/deviceUnlock";
 
 type KeyAction = "passphrase_changed" | "kdf_upgraded" | "recovery_regenerated" | "key_change_reverted";
 
@@ -80,11 +82,21 @@ export function SecurityKeysSettings({
   const [recoveryDraft, setRecoveryDraft] = useState("");
   const [recoverySaved, setRecoverySaved] = useState(false);
   const [rollbackCredential, setRollbackCredential] = useState("");
+  const [deviceUnlockSecret, setDeviceUnlockSecret] = useState("");
+  const [deviceUnlockEnabled, setDeviceUnlockEnabled] = useState(false);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [eventsError, setEventsError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    try {
+      setDeviceUnlockEnabled(hasDeviceUnlock(userId));
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }, [userId]);
 
   useEffect(() => {
     if (!dek) return;
@@ -145,6 +157,7 @@ export function SecurityKeysSettings({
       const currentDek = await unwrapDek(mainKek, { ciphertext: meta.wrapped_dek, iv: meta.dek_iv });
       return { kek: mainKek, dek: currentDek, usingRecovery: false };
     }
+
     if (meta.recovery_kdf_params && meta.recovery_wrapped_dek && meta.recovery_dek_iv
       && meta.recovery_verifier_ciphertext && meta.recovery_verifier_iv) {
       const code = normalizeRecoveryCode(value);
@@ -163,6 +176,42 @@ export function SecurityKeysSettings({
       }
     }
     throw new Error("The current secret key or recovery code is incorrect");
+  }
+
+  async function enableDeviceUnlock(event: FormEvent) {
+    event.preventDefault();
+    if (!deviceUnlockSecret) return setError("Enter your current vault secret key to enable device unlock.");
+    setBusy(true);
+    setError("");
+    setNotice("");
+    let rawDek: Uint8Array | null = null;
+    try {
+      const kek = await deriveKek(deviceUnlockSecret, meta.kdf_params);
+      if (!await verifyPassphrase(kek, { ciphertext: meta.verifier_ciphertext, iv: meta.verifier_iv })) {
+        throw new Error("Incorrect vault secret key.");
+      }
+      rawDek = await unwrapDekBytes(kek, { ciphertext: meta.wrapped_dek, iv: meta.dek_iv });
+      await registerDeviceUnlock(userId, rawDek);
+      setDeviceUnlockEnabled(true);
+      setDeviceUnlockSecret("");
+      setNotice("Device unlock is enabled on this browser. Keep your vault secret key and recovery code as backups.");
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      rawDek?.fill(0);
+      setBusy(false);
+    }
+  }
+
+  function disableDeviceUnlock() {
+    try {
+      removeDeviceUnlock(userId);
+      setDeviceUnlockEnabled(false);
+      setNotice("Device unlock was removed from this browser.");
+      setError("");
+    } catch (cause) {
+      setError(errorText(cause));
+    }
   }
 
   async function verifySamplePage(candidateDek: CryptoKey, currentRows: NodeRow[]) {
@@ -496,6 +545,22 @@ export function SecurityKeysSettings({
           </form>
         )}
       </div>
+
+      <section className="settings-card device-unlock-card">
+        <h2>Device unlock</h2>
+        <p>Use this browser's platform authenticator (biometric when available, otherwise device PIN). Only a locally encrypted copy of the data key is stored here; it is never uploaded. Keep your secret key or recovery code for other devices and recovery.</p>
+        {deviceUnlockEnabled ? (
+          <div className="device-unlock-enabled">
+            <span>Device unlock is enabled on this browser.</span>
+            <button type="button" className="settings-secondary" onClick={disableDeviceUnlock}>Remove device unlock</button>
+          </div>
+        ) : (
+          <form onSubmit={(event) => void enableDeviceUnlock(event)}>
+            <label>Current vault secret key<input type="password" autoComplete="current-password" value={deviceUnlockSecret} onChange={(event) => setDeviceUnlockSecret(event.target.value)} required /></label>
+            <button className="settings-primary" disabled={busy}>{busy ? "Setting up…" : "Enable device unlock"}</button>
+          </form>
+        )}
+      </section>
 
       <section className="settings-card security-event-card">
         <h2>Security events on this device</h2>

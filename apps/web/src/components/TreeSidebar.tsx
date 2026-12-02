@@ -20,8 +20,10 @@ export function TreeSidebar() {
   const tree = useTreeStore();
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{ id: string; x: number; y: number } | null>(null);
   const [undo, setUndo] = useState<{ ids: Set<string>; rows: NodeRow[]; payloads: Map<string, PagePayload> } | null>(null);
   const deleteTimer = useRef<number | null>(null);
+  const deletePopoverRef = useRef<HTMLDivElement | null>(null);
 
   const nodesQuery = useQuery({
     queryKey: ["nodes", userId],
@@ -51,6 +53,25 @@ export function TreeSidebar() {
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, [menu]);
+
+  useEffect(() => {
+    if (!deleteConfirmation) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !deletePopoverRef.current?.contains(event.target)) {
+        setDeleteConfirmation(null);
+      }
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDeleteConfirmation(null);
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissEscape);
+    deletePopoverRef.current?.querySelector("button")?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissEscape);
+    };
+  }, [deleteConfirmation]);
 
   const children = useMemo(() => {
     const result = new Map<string | null, NodeRow[]>();
@@ -117,9 +138,14 @@ export function TreeSidebar() {
     tree.upsertRow(updated, nextPayload);
   }
 
+  function requestDelete(id: string, x: number, y: number) {
+    setDeleteConfirmation({ id, x, y });
+    setMenu(null);
+  }
+
   function confirmDelete(id: string) {
     const ids = descendants(id);
-    if (!window.confirm(`Delete ${ids.size} page${ids.size === 1 ? "" : "s"}?`)) return;
+    setDeleteConfirmation(null);
     const removedRows = tree.rows.filter((row) => ids.has(row.id));
     const removedPayloads = new Map<string, PagePayload>();
     removedRows.forEach((row) => {
@@ -248,7 +274,27 @@ export function TreeSidebar() {
             const parent = window.prompt("Move under page ID (leave blank for root):");
             void moveTo(menu.id, parent?.trim() || null);
           }}>Move to...</button>
-          <button className="danger" onClick={() => confirmDelete(menu.id)}>Delete</button>
+          <button className="danger" onClick={() => requestDelete(menu.id, menu.x, menu.y)}>Delete</button>
+        </div>
+      )}
+      {deleteConfirmation && (
+        <div
+          ref={deletePopoverRef}
+          className="sidebar-delete-popover"
+          role="alertdialog"
+          aria-modal="false"
+          aria-labelledby="sidebar-delete-title"
+          style={{
+            left: Math.max(12, Math.min(deleteConfirmation.x, window.innerWidth - 250)),
+            top: Math.max(12, Math.min(deleteConfirmation.y, window.innerHeight - 150))
+          }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <strong id="sidebar-delete-title">Delete {descendants(deleteConfirmation.id).size} page{descendants(deleteConfirmation.id).size === 1 ? "" : "s"}?</strong>
+          <div>
+            <button type="button" className="block-delete-cancel" onClick={() => setDeleteConfirmation(null)}>Cancel</button>
+            <button type="button" className="block-delete-confirm" onClick={() => confirmDelete(deleteConfirmation.id)}>Delete</button>
+          </div>
         </div>
       )}
       {undo && (

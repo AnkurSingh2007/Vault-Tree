@@ -1,5 +1,5 @@
 import zxcvbn from "zxcvbn";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   createKdfParams,
   createVerifier,
@@ -15,6 +15,7 @@ import { createVaultMeta } from "../lib/vaultMeta";
 import { useVaultStore } from "../store/vault";
 import { AuthFrame } from "../components/AuthFrame";
 import type { VaultMetaRow } from "../lib/vaultMeta";
+import { hasDeviceUnlock, unlockWithDevice } from "../lib/deviceUnlock";
 
 interface Props {
   userId: string;
@@ -30,6 +31,15 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [useRecovery, setUseRecovery] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
+  const [deviceUnlockEnabled, setDeviceUnlockEnabled] = useState(false);
+
+  useEffect(() => {
+    try {
+      setDeviceUnlockEnabled(hasDeviceUnlock(userId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Stored device unlock data is invalid.");
+    }
+  }, [userId]);
 
   async function unlock(event: FormEvent) {
     event.preventDefault();
@@ -73,6 +83,20 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
       useVaultStore.getState().setUnlocked(userId, dek, "recovery");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not unlock with recovery code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlockWithDeviceCredential() {
+    setBusy(true);
+    setError("");
+    try {
+      const dek = await unlockWithDevice(userId);
+      clearSecret();
+      useVaultStore.getState().setUnlocked(userId, dek, "device");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not unlock with this device.");
     } finally {
       setBusy(false);
     }
@@ -174,6 +198,7 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
           <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-secret" type="password" autoComplete="current-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required autoFocus /></div>
           {error && <div className="error">{error}</div>}
           <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock vault"} {!busy && <span>→</span>}</button>
+          {deviceUnlockEnabled && <button className="secondary auth-submit" type="button" disabled={busy} onClick={() => void unlockWithDeviceCredential()}>{busy ? "Verifying…" : "Unlock with this device"}</button>}
           {meta.recovery_wrapped_dek && <button className="link-button" type="button" onClick={() => { setUseRecovery(true); setError(""); }}>Use recovery code</button>}
           <button className="link-button" type="button" onClick={signOut}>Sign out of account</button>
         </form>}

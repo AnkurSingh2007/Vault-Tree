@@ -19,16 +19,16 @@ function template(
   });
 }
 
-export const starterTemplates: Array<{ name: string; payload: PagePayload }> = [
-  { name: "Email identity", payload: template("Email identity", "✉", ["email"], "email", [{ type: "field", data: { label: "Email", value: "", secret: false } }]) },
-  { name: "Service account", payload: template("Service account", "🔐", ["service"], "service", [
+export const starterTemplates: Array<{ name: string; description: string; payload: PagePayload }> = [
+  { name: "Email identity", description: "An address field for an account or contact.", payload: template("Email identity", "✉", ["email"], "email", [{ type: "field", data: { label: "Email", value: "", secret: false } }]) },
+  { name: "Service account", description: "Username and a masked password field.", payload: template("Service account", "🔐", ["service"], "service", [
     { type: "field", data: { label: "Username", value: "", secret: false } },
     { type: "field", data: { label: "Password", value: "", secret: true } }
   ]) },
-  { name: "GitHub repo", payload: template("GitHub repo", "🐙", ["github", "repo"], "github", [{ type: "url", data: { label: "Repository", value: "" } }]) },
-  { name: "Branch", payload: template("Branch", "⑂", ["branch"], "branch", [{ type: "env_block", data: { rows: [] } }]) },
-  { name: ".env", payload: template(".env", "{}", ["env"], "env", [{ type: "env_block", data: { rows: [] } }]) },
-  { name: "Bank account", payload: template("Bank account", "🏦", ["bank"], "bank", [{ type: "field", data: { label: "Account", value: "", secret: true } }]) },
-  { name: "API credential", payload: template("API credential", "🔑", ["api"], "api", [{ type: "field", data: { label: "API key", value: "", secret: true } }]) },
-  { name: "Blank page", payload: template("Untitled", null, [], null, []) }
+  { name: "GitHub repo", description: "A place for your repository URL and notes.", payload: template("GitHub repo", "🐙", ["github", "repo"], "github", [{ type: "url", data: { label: "Repository", value: "" } }]) },
+  { name: "Branch", description: "An environment block for branch-specific values.", payload: template("Branch", "⑂", ["branch"], "branch", [{ type: "env_block", data: { rows: [] } }]) },
+  { name: ".env", description: "A ready-to-fill environment variable list.", payload: template(".env", "{}", ["env"], "env", [{ type: "env_block", data: { rows: [] } }]) },
+  { name: "Bank account", description: "A masked field for a sensitive account value.", payload: template("Bank account", "🏦", ["bank"], "bank", [{ type: "field", data: { label: "Account", value: "", secret: true } }]) },
+  { name: "API credential", description: "A masked API key field with an API tag.", payload: template("API credential", "🔑", ["api"], "api", [{ type: "field", data: { label: "API key", value: "", secret: true } }]) },
+  { name: "Blank page", description: "Start with a clean continuous document.", payload: template("Untitled", null, [], null, []) }
 ];

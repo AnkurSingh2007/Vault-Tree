@@ -57,6 +57,12 @@ Page bodies are TipTap/ProseMirror JSON stored in the encrypted payload's `conte
 
 The editor uses pinned TipTap 2.27.3 packages. Pasted HTML is stripped of executable content, event handlers, inline styles, and images; the response CSP also disallows remote images and inline scripts. TipTap works with the existing external stylesheet, so the CSP does not allow `unsafe-inline` styles or scripts. Search omits secret-marked text and secret field values unless "Include secret text in search" is enabled. The framework-independent crypto package exports helpers to extract document text, fields, and environment blocks without a DOM.
 
+### Installable app and device unlock
+
+The web app includes a PWA manifest and service worker. It caches only the static application shell, icons, manifest, and hashed assets; vault pages and API responses are never placed in the service-worker cache, so offline mode does not provide access to unsynced or uncached vault data.
+
+On supported browsers, Security settings can opt into device unlock using the WebAuthn PRF extension and a platform authenticator. The authenticator performs device verification (biometric when available, or device PIN); Vault Tree never receives biometric data. A locally stored ciphertext wraps the data key, and neither it nor the credential is uploaded. This is browser/device-specific and the vault secret key or recovery code remains the required fallback.
+
 ### Forgotten passphrase
 
 The account's login password can be reset by email; resetting it does not recover or change the separate vault secret key. A separately generated recovery code can unlock the same vault if it was saved offline. Losing both the passphrase and recovery code makes the data unrecoverable.

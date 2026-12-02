@@ -84,7 +84,11 @@ h1 { margin: 18px 0 6px; font-size: 26px; }
 .templates-control { position:relative; }
 .templates-control > button { height:34px; border:1px solid #303640; border-radius:7px; background:#111318; color:#b8bec9; }
 .templates-menu { position:absolute; right:0; top:40px; z-index:15; width:220px; display:grid; border:1px solid #303640; border-radius:8px; background:#171a20; padding:6px; box-shadow:0 14px 40px rgba(0,0,0,.45); }
-.templates-menu button { height:34px; border:0; border-radius:5px; background:transparent; color:#cfd4dc; text-align:left; }
+.templates-menu button { min-height:34px; display:grid; gap:3px; border:0; border-radius:5px; background:transparent; color:#cfd4dc; text-align:left; padding:7px; }
+.templates-menu button strong { font-size:11px; font-weight:600; }
+.templates-menu button small { color:var(--ui-muted); font-size:9px; line-height:1.35; white-space:normal; }
+.templates-menu-heading { padding:7px 7px 3px; color:var(--ui-muted); font-size:9px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+.templates-menu-error { margin:5px; color:#a84632; font-size:10px; }
 .templates-menu button:hover { background:#252a34; }
 .side-panels { display:grid; grid-template-columns:1fr 1fr; gap:var(--ui-panel-gap, 16px); margin-top:28px; border-top:1px solid #252931; padding-top:18px; }
 .side-panels h3, .env-diff h3 { margin:0 0 10px; font-size:14px; }
@@ -297,6 +301,14 @@ button { cursor:pointer; }
 .settings-page-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:22px; }
 .settings-page-heading h1 { margin:12px 0 5px; color:var(--ui-text); font-size:26px; }
 .settings-page-heading p { margin:0; color:var(--ui-muted); font-size:12px; }
+.device-unlock-card { margin-top:16px; }
+.device-unlock-card > p { max-width:760px; color:var(--ui-muted); font-size:12px; line-height:1.55; }
+.device-unlock-card form { display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px; }
+.device-unlock-card form label { display:grid; flex:1 1 260px; gap:6px; color:var(--ui-muted); font-size:11px; }
+.device-unlock-card form input { min-height:36px; border:1px solid var(--ui-border); border-radius:6px; background:var(--ui-page); color:var(--ui-text); padding:0 9px; }
+.device-unlock-enabled { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; color:var(--ui-muted); font-size:11px; }
+.pwa-install-button { min-height:30px; border:1px solid var(--ui-border); border-radius:6px; background:var(--ui-page); color:var(--ui-text); padding:0 9px; font-size:10px; }
+.pwa-install-error { color:#a84632; font-size:9px; }
 .settings-close { flex:none; height:32px; border:1px solid var(--ui-border); border-radius:6px; background:var(--ui-raised); color:var(--ui-text); padding:0 10px; font-size:10px; }
 .security-backup-callout { display:flex; align-items:center; justify-content:space-between; gap:18px; border:1px solid var(--ui-border); border-radius:9px; background:var(--ui-raised); padding:14px 16px; }
 .security-backup-callout > div { display:grid; gap:5px; }
@@ -872,6 +884,24 @@ body { background:var(--ui-page); color:var(--ui-text); }
   padding:12px;
   box-shadow:0 12px 32px rgba(27,22,18,.2);
 }
+.sidebar-delete-popover {
+  position:fixed;
+  z-index:90;
+  width:min(230px, calc(100vw - 24px));
+  display:grid;
+  gap:10px;
+  border:1px solid var(--ui-border);
+  border-radius:9px;
+  background:var(--ui-raised);
+  color:var(--ui-text);
+  padding:12px;
+  box-shadow:0 12px 32px rgba(27,22,18,.2);
+}
+.sidebar-delete-popover strong { font-size:11px; font-weight:600; }
+.sidebar-delete-popover > div { display:flex; justify-content:flex-end; gap:6px; }
+.sidebar-delete-popover button { height:28px; border:1px solid var(--ui-border); border-radius:5px; background:var(--ui-panel); color:var(--ui-text); padding:0 9px; font-size:10px; }
+.sidebar-delete-popover .block-delete-confirm { border-color:#c8523b; background:#c8523b; color:#fff; }
+.sidebar-delete-popover .block-delete-confirm:hover { border-color:#a93e2b; background:#a93e2b; }
 .block-delete-popover strong { font-size:11px; font-weight:600; }
 .block-delete-popover > div { display:flex; justify-content:flex-end; gap:6px; }
 .block-actions .block-delete-popover button { width:auto; height:28px; border:1px solid var(--ui-border); background:var(--ui-panel); color:var(--ui-text); padding:0 9px; font-size:10px; }

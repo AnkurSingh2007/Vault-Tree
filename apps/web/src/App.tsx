@@ -14,6 +14,7 @@ import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { useThemeStore } from "./store/theme";
 import { PasswordRecoveryScreen } from "./pages/PasswordRecoveryScreen";
 import { SecurityKeysSettings } from "./components/SecurityKeysSettings";
+import { PwaInstallButton } from "./components/PwaInstallButton";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -167,6 +168,7 @@ export default function App() {
         </div>
         <div className="topbar-actions">
           <ThemeSwitcher />
+          <PwaInstallButton />
           <button className="settings-trigger" onClick={() => setSettingsOpen((value) => !value)} aria-pressed={settingsOpen}>
             {settingsOpen ? "Workspace" : "Settings"}
           </button>
