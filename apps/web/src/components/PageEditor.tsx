@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PagePayload, PageBlock } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
@@ -8,6 +8,17 @@ import { TemplatesMenu } from "./TemplatesMenu";
 import { TagsBacklinks } from "./TagsBacklinks";
 import { EnvDiff } from "./EnvDiff";
 import { ExportImport } from "./ExportImport";
+
+type EditorMode = "write" | "split" | "preview";
+
+function renderInline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g).map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("`") && part.endsWith("`")) return <code key={index}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
+    return <span key={index}>{part}</span>;
+  });
+}
 
 export function PageEditor() {
   const selectedId = useTreeStore((state) => state.selectedId);
@@ -21,6 +32,8 @@ export function PageEditor() {
   const [revealed, setRevealed] = useState(false);
   const [insertMenu, setInsertMenu] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [mode, setMode] = useState<EditorMode>("write");
+  const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
   const revealTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
 
@@ -66,9 +79,56 @@ export function PageEditor() {
     });
   }
 
-  function insertBlock(type: BlockType, afterId?: string) {
+  function renderPreviewBlock(block: PageBlock, data: Record<string, unknown>) {
+    if (block.type === "divider") return <hr className="block-divider" />;
+    if (block.type === "heading") {
+      const text = typeof data.text === "string" ? data.text : "";
+      const level = data.level === 1 ? 1 : data.level === 3 ? 3 : 2;
+      if (level === 1) return <h1 className="preview-heading h1">{text}</h1>;
+      if (level === 3) return <h3 className="preview-heading h3">{text}</h3>;
+      return <h2 className="preview-heading">{text}</h2>;
+    }
+    if (block.type === "text") return <div className="markdown-preview">{renderMarkdown(typeof data.text === "string" ? data.text : "")}</div>;
+    if (block.type === "quote") return <blockquote className="preview-quote">{renderMarkdown(typeof data.text === "string" ? data.text : "")}</blockquote>;
+    if (block.type === "callout") {
+      return <div className="preview-callout"><span>{typeof data.icon === "string" ? data.icon : "💡"}</span><div className="markdown-preview">{renderMarkdown(typeof data.text === "string" ? data.text : "")}</div></div>;
+    }
+    if (block.type === "toggle") {
+      return <details className="preview-toggle"><summary>{typeof data.title === "string" ? data.title : "Details"}</summary><div className="markdown-preview">{renderMarkdown(typeof data.text === "string" ? data.text : "")}</div></details>;
+    }
+    if (block.type === "checklist") {
+      return <div className="preview-check"><input type="checkbox" checked={Boolean(data.checked)} readOnly /><span>{typeof data.text === "string" ? data.text : ""}</span></div>;
+    }
+    if (block.type === "bulleted_list" || block.type === "numbered_list") {
+      const items = Array.isArray(data.items) ? data.items.filter((item): item is string => typeof item === "string") : [];
+      const List = block.type === "bulleted_list" ? "ul" : "ol";
+      return <List className="preview-list">{items.map((item, index) => <li key={index}>{item}</li>)}</List>;
+    }
+    if (block.type === "math") return <div className="preview-math">{typeof data.expression === "string" ? data.expression || "Enter a formula…" : ""}</div>;
+    if (block.type === "field" || block.type === "url" || block.type === "email" || block.type === "date") {
+      const secret = block.type === "field" && Boolean(data.secret) && !revealed;
+      const value = typeof data.value === "string" ? data.value : "";
+      return <div className="preview-property"><span>{typeof data.label === "string" ? data.label : block.type}</span><strong>{secret && value ? "••••••••" : value || "—"}</strong></div>;
+    }
+    if (block.type === "code") {
+      return <pre className="preview-code"><code>{typeof data.code === "string" ? data.code : ""}</code></pre>;
+    }
+    if (block.type === "table") {
+      const columns = Array.isArray(data.columns) ? data.columns as Array<{ id: string; name: string; secret?: boolean }> : [];
+      const rows = Array.isArray(data.rows) ? data.rows as Array<{ cells?: Record<string, string> }> : [];
+      return <div className="notion-table-wrap"><table className="notion-table"><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.map((tableRow, index) => <tr key={index}>{columns.map((column) => <td key={column.id}>{column.secret && !revealed && tableRow.cells?.[column.id] ? "••••••••" : tableRow.cells?.[column.id] ?? ""}</td>)}</tr>)}</tbody></table></div>;
+    }
+    if (block.type === "kv_table" || block.type === "env_block") {
+      const rows = Array.isArray(data.rows) ? data.rows as Array<{ key?: string; value?: string; secret?: boolean }> : [];
+      return <div className="preview-properties">{rows.map((row, index) => <div className="preview-property" key={index}><span>{row.key || "Untitled"}</span><strong>{row.secret && !revealed && row.value ? "••••••••" : row.value || "—"}</strong></div>)}</div>;
+    }
+    return <div className="markdown-preview">{typeof data.label === "string" ? data.label : block.type}</div>;
+  }
+
+  function insertBlock(type: BlockType, afterId?: string, initialData?: Record<string, unknown>) {
     if (!payload) return;
-    const block = createBlock(type);
+    const created = createBlock(type);
+    const block = initialData ? { ...created, data: { ...(created.data as Record<string, unknown>), ...initialData } } : created;
     const blocks = [...payload.blocks];
     const index = afterId ? blocks.findIndex((item) => item.id === afterId) + 1 : blocks.length;
     blocks.splice(index < 0 ? blocks.length : index, 0, block);
@@ -80,6 +140,42 @@ export function PageEditor() {
     setPayload({ ...payload, blocks: nextBlocks }, true);
     setSlashFor(null);
     setInsertMenu(false);
+  }
+
+  const wordCount = useMemo(() => {
+    if (!payload) return 0;
+    const texts = payload.blocks.flatMap((block) => {
+      const data = (typeof block.data === "object" && block.data !== null ? block.data : {}) as Record<string, unknown>;
+      if (typeof data.text === "string") return [data.text];
+      if (typeof data.title === "string" && typeof data.expression === "string") return [data.title, data.expression];
+      if (typeof data.expression === "string") return [data.expression];
+      if (Array.isArray(data.items)) return data.items.filter((item): item is string => typeof item === "string");
+      return [];
+    }).join(" ");
+    return texts.trim() ? texts.trim().split(/\s+/).length : 0;
+  }, [payload]);
+
+  function addInlineBlock(type: BlockType, data?: Record<string, unknown>) {
+    if (!payload) return;
+    const created = createBlock(type);
+    const block = data ? { ...created, data: { ...(created.data as Record<string, unknown>), ...data } } : created;
+    setPayload({ ...payload, blocks: [...payload.blocks, block] }, true);
+  }
+
+  function renderMarkdown(text: string): ReactNode {
+    return text.split(/\n{2,}/).map((paragraph, index) => {
+      if (/^###\s/.test(paragraph)) return <h3 key={index}>{renderInline(paragraph.replace(/^###\s/, ""))}</h3>;
+      if (/^##\s/.test(paragraph)) return <h2 key={index}>{renderInline(paragraph.replace(/^##\s/, ""))}</h2>;
+      if (/^#\s/.test(paragraph)) return <h1 key={index}>{renderInline(paragraph.replace(/^#\s/, ""))}</h1>;
+      if (paragraph.split("\n").every((line) => /^[-*]\s/.test(line))) {
+        return <ul key={index}>{paragraph.split("\n").map((line, itemIndex) => <li key={itemIndex}>{renderInline(line.replace(/^[-*]\s/, ""))}</li>)}</ul>;
+      }
+      if (paragraph.split("\n").every((line) => /^\d+\.\s/.test(line))) {
+        return <ol key={index}>{paragraph.split("\n").map((line, itemIndex) => <li key={itemIndex}>{renderInline(line.replace(/^\d+\.\s/, ""))}</li>)}</ol>;
+      }
+      if (paragraph.startsWith("> ")) return <blockquote key={index}>{renderInline(paragraph.replace(/^>\s?/, ""))}</blockquote>;
+      return <p key={index}>{paragraph.split("\n").map((line, lineIndex) => <span key={lineIndex}>{lineIndex > 0 && <br />}{renderInline(line)}</span>)}</p>;
+    });
   }
 
   function addTableRow(block: PageBlock, columns: Array<{ id: string; name: string; secret?: boolean }>) {
@@ -104,6 +200,7 @@ export function PageEditor() {
 
   function renderBlock(block: PageBlock) {
     const data = (typeof block.data === "object" && block.data !== null ? block.data : {}) as Record<string, unknown>;
+    if (mode === "preview") return renderPreviewBlock(block, data);
     if (block.type === "divider") {
       return <hr className="block-divider" />;
     }
@@ -135,6 +232,58 @@ export function PageEditor() {
           <input className="plain-input" value={typeof data.text === "string" ? data.text : ""} onChange={(event) => updateBlock(block.id, { ...data, text: event.target.value })} />
         </div>
       );
+    }
+    if (block.type === "callout") {
+      return (
+        <div className="callout-edit">
+          <input className="callout-icon" aria-label="Callout icon" value={typeof data.icon === "string" ? data.icon : "💡"} onChange={(event) => updateBlock(block.id, { ...data, icon: event.target.value })} />
+          <textarea className="block-text" value={typeof data.text === "string" ? data.text : ""} onChange={(event) => updateBlock(block.id, { ...data, text: event.target.value })} placeholder="Write a callout…" />
+        </div>
+      );
+    }
+    if (block.type === "quote") {
+      return <textarea className="quote-edit" value={typeof data.text === "string" ? data.text : ""} onChange={(event) => updateBlock(block.id, { ...data, text: event.target.value })} placeholder="Write a quote…" />;
+    }
+    if (block.type === "toggle") {
+      const isOpen = openToggles.has(block.id);
+      return (
+        <div className="toggle-edit">
+          <div className="toggle-title-row">
+            <button aria-label={isOpen ? "Collapse toggle" : "Expand toggle"} onClick={() => setOpenToggles((current) => {
+              const next = new Set(current);
+              isOpen ? next.delete(block.id) : next.add(block.id);
+              return next;
+            })}>{isOpen ? "▾" : "▸"}</button>
+            <input value={typeof data.title === "string" ? data.title : ""} onChange={(event) => updateBlock(block.id, { ...data, title: event.target.value })} />
+          </div>
+          {isOpen && <textarea className="block-text toggle-body" value={typeof data.text === "string" ? data.text : ""} onChange={(event) => updateBlock(block.id, { ...data, text: event.target.value })} placeholder="Write hidden details…" />}
+        </div>
+      );
+    }
+    if (block.type === "bulleted_list" || block.type === "numbered_list") {
+      const items = Array.isArray(data.items) ? data.items.filter((item): item is string => typeof item === "string") : [""];
+      return (
+        <div className={`list-edit ${block.type}`}>
+          {items.map((item, index) => (
+            <div className="list-edit-item" key={`${block.id}-${index}`}>
+              <span>{block.type === "bulleted_list" ? "•" : `${index + 1}.`}</span>
+              <input value={item} onChange={(event) => updateBlock(block.id, { ...data, items: items.map((value, itemIndex) => itemIndex === index ? event.target.value : value) })} onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  updateBlock(block.id, { ...data, items: [...items.slice(0, index + 1), "", ...items.slice(index + 1)] });
+                }
+                if (event.key === "Backspace" && !item && items.length > 1) {
+                  event.preventDefault();
+                  updateBlock(block.id, { ...data, items: items.filter((_, itemIndex) => itemIndex !== index) });
+                }
+              }} placeholder="List item" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+    if (block.type === "math") {
+      return <textarea className="math-edit" value={typeof data.expression === "string" ? data.expression : ""} onChange={(event) => updateBlock(block.id, { ...data, expression: event.target.value })} placeholder="Enter a math expression…" spellCheck={false} />;
     }
     if (block.type === "field") {
       const secret = Boolean(data.secret);
@@ -280,7 +429,7 @@ export function PageEditor() {
   }
 
   return (
-    <section className="editor">
+    <section className={`editor notes-editor font-${payload.font_style ?? "sans"}`}>
       <div className="breadcrumb">Workspace <span>/</span> Pages <span>/</span> {payload.title}</div>
       <div className="page-title-row">
         <button className="icon-button" onClick={() => setPayload({ ...payload, icon: payload.icon ? null : "📄" })}>{payload.icon ?? "＋"}</button>
@@ -293,24 +442,59 @@ export function PageEditor() {
         <TemplatesMenu />
         <ExportImport />
       </div>
-      <div className="page-subtitle">
-        <span>A private page in your encrypted workspace</span>
-        <span className={`save-status ${saveState}`}><i />{saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed · edit to retry" : "All changes saved"}</span>
+      <div className="note-meta-fields">
+        <label className="note-meta-field"><span>SUBJECT / TAGS</span><input value={payload.tags.join(", ")} onChange={(event) => setPayload({ ...payload, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} placeholder="Add subjects separated by commas" /></label>
+        <label className="note-meta-field font-select"><span>FONT STYLE</span><select value={payload.font_style ?? "sans"} onChange={(event) => setPayload({ ...payload, font_style: event.target.value as "sans" | "serif" | "mono" })}><option value="sans">Default Sans-Serif</option><option value="serif">Editorial Serif</option><option value="mono">Reading Mono</option></select></label>
       </div>
-      <div className="blocks">
-        {payload.blocks.map((block) => (
-          <div
-            key={block.id}
-            className="block"
-            draggable
-            onDragStart={(event) => event.dataTransfer.setData("block-id", block.id)}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => reorderBlock(event.dataTransfer.getData("block-id"), block.id)}
-          >
-            <button className="drag-handle" title="Drag block">⠿</button>
-            {renderBlock(block)}
+      <div className="note-workspace">
+        <div className="note-toolbar-row">
+          <div className="note-mode-tabs" role="tablist" aria-label="Editor mode">
+            {(["write", "split", "preview"] as const).map((view) => <button key={view} role="tab" aria-selected={mode === view} className={mode === view ? "active" : ""} onClick={() => setMode(view)}>{view[0].toUpperCase() + view.slice(1)}</button>)}
           </div>
-        ))}
+          <div className="note-toolbar">
+            <button onClick={() => addInlineBlock("heading", { level: 1 })}>H1</button>
+            <button onClick={() => addInlineBlock("heading", { level: 2 })}>H2</button>
+            <span className="toolbar-separator" />
+            <button onClick={() => addInlineBlock("bulleted_list")}>• Bullet</button>
+            <button onClick={() => addInlineBlock("checklist")}>☑ To-do</button>
+            <button className="toolbar-highlight" onClick={() => addInlineBlock("callout")}>✦ Callout</button>
+            <button onClick={() => addInlineBlock("toggle")}>▸ Toggle</button>
+            <button className="toolbar-math" onClick={() => addInlineBlock("math")}>∑ Math</button>
+            <button onClick={() => addInlineBlock("table")}>▦ Table</button>
+            <button onClick={() => addInlineBlock("code")}>{"</>"} Code</button>
+            <button onClick={() => addInlineBlock("quote")}>❞ Quote</button>
+          </div>
+        </div>
+        <div className={`note-canvas mode-${mode}`}>
+          {mode !== "preview" && <div className="blocks note-write-pane">
+            {payload.blocks.map((block) => (
+              <div
+                key={block.id}
+                className="block"
+                draggable
+                onDragStart={(event) => event.dataTransfer.setData("block-id", block.id)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => reorderBlock(event.dataTransfer.getData("block-id"), block.id)}
+              >
+                <button className="drag-handle" title="Drag block">⠿</button>
+                {renderBlock(block)}
+              </div>
+            ))}
+            {payload.blocks.length === 0 && <div className="editor-empty-hint">Start with a heading, note, or table. Your content is encrypted as you edit.</div>}
+          </div>}
+          {mode !== "write" && <article className="note-preview-pane">
+            {payload.blocks.length === 0
+              ? <p className="preview-placeholder">Your formatted note preview will appear here.</p>
+              : payload.blocks.map((block) => {
+                const data = (typeof block.data === "object" && block.data !== null ? block.data : {}) as Record<string, unknown>;
+                return <div key={block.id} className="preview-block">{renderPreviewBlock(block, data)}</div>;
+              })}
+          </article>}
+        </div>
+        <div className="note-editor-footer">
+          <span>{wordCount} {wordCount === 1 ? "word" : "words"} · encrypted note</span>
+          <span className={`save-status ${saveState}`}><i />{saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed · edit to retry" : "All changes saved"}</span>
+        </div>
       </div>
       <div className="block-insert-wrap">
         <button className="block-insert-button" onClick={() => setInsertMenu((value) => !value)}>＋ Add a block</button>
@@ -330,7 +514,6 @@ export function PageEditor() {
           ))}
         </div>
       )}
-      {payload.blocks.length === 0 && <div className="editor-empty-hint">Start with a note, table, or credential. Everything here is encrypted.</div>}
       <EnvDiff />
       <TagsBacklinks />
     </section>

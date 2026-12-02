@@ -11,7 +11,13 @@ export type BlockType =
   | "env_block"
   | "code"
   | "page_link"
-  | "table";
+  | "table"
+  | "callout"
+  | "quote"
+  | "toggle"
+  | "math"
+  | "bulleted_list"
+  | "numbered_list";
 
 export const blockRegistry: Array<{ type: BlockType; label: string; icon: string }> = [
   { type: "text", label: "Text", icon: "¶" },
@@ -26,7 +32,13 @@ export const blockRegistry: Array<{ type: BlockType; label: string; icon: string
   { type: "env_block", label: "Environment", icon: "{}" },
   { type: "code", label: "Code", icon: "</>" },
   { type: "page_link", label: "Page link", icon: "↪" },
-  { type: "table", label: "Table", icon: "⊞" }
+  { type: "table", label: "Table", icon: "⊞" },
+  { type: "callout", label: "Callout", icon: "✦" },
+  { type: "toggle", label: "Toggle", icon: "▸" },
+  { type: "quote", label: "Quote", icon: "❞" },
+  { type: "math", label: "Math", icon: "∑" },
+  { type: "bulleted_list", label: "Bulleted list", icon: "•" },
+  { type: "numbered_list", label: "Numbered list", icon: "1." }
 ];
 
 export function createBlock(type: BlockType): { id: string; type: BlockType; data: unknown } {
@@ -55,5 +67,11 @@ export function createBlock(type: BlockType): { id: string; type: BlockType; dat
         rows: []
       }
     };
+    case "callout": return { id, type, data: { icon: "💡", text: "" } };
+    case "quote": return { id, type, data: { text: "" } };
+    case "toggle": return { id, type, data: { title: "Toggle heading", text: "" } };
+    case "math": return { id, type, data: { expression: "" } };
+    case "bulleted_list": return { id, type, data: { items: [""] } };
+    case "numbered_list": return { id, type, data: { items: [""] } };
   }
 }

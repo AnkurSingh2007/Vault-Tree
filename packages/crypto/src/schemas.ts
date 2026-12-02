@@ -13,6 +13,7 @@ export const pagePayloadSchema = z.object({
   tags: z.array(z.string()),
   sort_key: z.string(),
   template_id: z.string().nullable(),
+  font_style: z.enum(["sans", "serif", "mono"]).optional(),
   blocks: z.array(blockSchema),
   schema_version: z.literal(1)
 });
