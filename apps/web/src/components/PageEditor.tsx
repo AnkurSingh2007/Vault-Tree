@@ -45,10 +45,13 @@ export function PageEditor() {
   const [revealed, setRevealed] = useState(false);
   const [insertMenu, setInsertMenu] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [confirmingBlockId, setConfirmingBlockId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState("");
   const [mode, setMode] = useState<EditorMode>("write");
   const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
   const [tableError, setTableError] = useState("");
   const revealTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef(false);
   const saveFailed = useRef(false);
@@ -60,7 +63,27 @@ export function PageEditor() {
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     if (revealTimer.current) window.clearTimeout(revealTimer.current);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
   }, []);
+
+  useEffect(() => {
+    if (!confirmingBlockId) return;
+    const dismissOnOutsidePointer = (event: PointerEvent) => {
+      const popover = document.getElementById(`delete-block-confirm-${confirmingBlockId}`);
+      if (!(event.target instanceof Node) || !popover?.parentElement?.contains(event.target)) {
+        setConfirmingBlockId(null);
+      }
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirmingBlockId(null);
+    };
+    document.addEventListener("pointerdown", dismissOnOutsidePointer);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOnOutsidePointer);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [confirmingBlockId]);
 
   function flushSave() {
     if (saveInFlight.current || !pendingSave.current) return;
@@ -139,9 +162,20 @@ export function PageEditor() {
     });
   }
 
+  function showGrowl(message: string) {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setToastMessage(message);
+    toastTimer.current = window.setTimeout(() => {
+      setToastMessage("");
+      toastTimer.current = null;
+    }, 3200);
+  }
+
   function removeBlock(id: string) {
-    if (!payload || !window.confirm("Delete this block?")) return;
+    if (!payload || !payload.blocks.some((block) => block.id === id)) return;
     setPayload({ ...payload, blocks: payload.blocks.filter((block) => block.id !== id) });
+    setConfirmingBlockId(null);
+    showGrowl("Block deleted");
   }
 
   function duplicateBlock(id: string) {
@@ -768,7 +802,24 @@ export function PageEditor() {
                   {renderBlock(block, block.id === lastTextBlockId)}
                   <div className="block-actions">
                     <button title="Duplicate block" aria-label="Duplicate block" onClick={() => duplicateBlock(block.id)}>⧉</button>
-                    <button className="block-remove" title="Delete block" aria-label="Delete block" onClick={() => removeBlock(block.id)}>×</button>
+                    <button
+                      className="block-remove"
+                      title="Delete block"
+                      aria-label="Delete block"
+                      aria-haspopup="dialog"
+                      aria-expanded={confirmingBlockId === block.id}
+                      aria-controls={`delete-block-confirm-${block.id}`}
+                      onClick={() => setConfirmingBlockId((current) => current === block.id ? null : block.id)}
+                    >×</button>
+                    {confirmingBlockId === block.id && (
+                      <div id={`delete-block-confirm-${block.id}`} className="block-delete-popover" role="dialog" aria-label="Confirm block deletion">
+                        <strong>Delete this block?</strong>
+                        <div>
+                          <button type="button" className="block-delete-cancel" onClick={() => setConfirmingBlockId(null)}>Cancel</button>
+                          <button type="button" className="block-delete-confirm" onClick={() => removeBlock(block.id)}>Delete</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
             ))}
@@ -813,6 +864,7 @@ export function PageEditor() {
       )}
       <EnvDiff />
       <TagsBacklinks />
+      {toastMessage && <div className="growl-toast" role="status" aria-live="polite">{toastMessage}</div>}
     </section>
   );
 }

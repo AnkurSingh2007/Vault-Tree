@@ -62,7 +62,7 @@ Supabase can observe row IDs, user IDs, `parent_id`, node count, ciphertext size
 
 ### Appearance preferences
 
-The appearance panel provides theme presets, editable accent/page/surface/text/border color tokens, 90–130% whole-page zoom, compact/comfortable/spacious density, typeface selection, and a high-contrast mode. These preferences are stored locally in the browser and are not uploaded to Supabase.
+The appearance panel provides Editorial, Light, Ocean, Dark, Midnight, and Graphite presets, editable accent/page/surface/text/border color tokens, 90–130% whole-page zoom, compact/comfortable/spacious density, typeface selection, and a high-contrast mode. Light-theme text and muted labels use darker defaults for readability. These preferences are stored locally in the browser and are not uploaded to Supabase.
 
 ## Development phases
 

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type ThemeName = "editorial" | "light" | "dark" | "ocean";
+export type ThemeName = "editorial" | "light" | "dark" | "ocean" | "midnight" | "graphite";
 export type DensityName = "compact" | "comfortable" | "spacious";
 export type FontName = "sans" | "serif" | "mono";
 export type ContrastName = "standard" | "high";
@@ -18,13 +18,15 @@ export interface AppearanceSettings {
 }
 
 export const THEME_TOKENS: Record<ThemeName, { accent: string; page: string; surface: string; text: string; border: string }> = {
-  editorial: { accent: "#e36b43", page: "#f8f6f3", surface: "#fbfaf8", text: "#332c28", border: "#e8e4df" },
-  light: { accent: "#526d9c", page: "#f5f7fb", surface: "#ffffff", text: "#222d3b", border: "#e3e8ef" },
+  editorial: { accent: "#e36b43", page: "#f8f6f3", surface: "#fbfaf8", text: "#241f1b", border: "#d8d1ca" },
+  light: { accent: "#526d9c", page: "#f5f7fb", surface: "#ffffff", text: "#17212e", border: "#cbd3df" },
   dark: { accent: "#e49a70", page: "#111315", surface: "#171a1e", text: "#ece9e4", border: "#30363d" },
-  ocean: { accent: "#187f88", page: "#eaf2f4", surface: "#f5fafb", text: "#17323a", border: "#cddde1" }
+  ocean: { accent: "#187f88", page: "#eaf2f4", surface: "#f5fafb", text: "#102a32", border: "#b9cdd2" },
+  midnight: { accent: "#8ab4ff", page: "#070b12", surface: "#0d1420", text: "#f5f8ff", border: "#31415a" },
+  graphite: { accent: "#8fd3c8", page: "#090a0b", surface: "#111315", text: "#f5f5f5", border: "#42484f" }
 };
 
-const THEMES: ThemeName[] = ["editorial", "light", "dark", "ocean"];
+const THEMES: ThemeName[] = ["editorial", "light", "dark", "ocean", "midnight", "graphite"];
 const DEFAULT_APPEARANCE: AppearanceSettings = {
   accent: null,
   page: null,

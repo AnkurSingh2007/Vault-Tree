@@ -5,7 +5,9 @@ const choices: Array<{ value: ThemeName; label: string; icon: string }> = [
   { value: "editorial", label: "Editorial", icon: "◧" },
   { value: "light", label: "Light", icon: "☼" },
   { value: "dark", label: "Dark", icon: "☾" },
-  { value: "ocean", label: "Ocean", icon: "◉" }
+  { value: "ocean", label: "Ocean", icon: "◉" },
+  { value: "midnight", label: "Midnight", icon: "✦" },
+  { value: "graphite", label: "Graphite", icon: "◼" }
 ];
 
 export function ThemeSwitcher() {

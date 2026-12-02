@@ -50,7 +50,9 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.theme = theme;
+    const darkTheme = theme === "dark" || theme === "midnight" || theme === "graphite";
+    root.dataset.theme = darkTheme ? "dark" : theme;
+    root.dataset.preset = theme;
     root.dataset.contrast = appearance.contrast;
     root.dataset.density = appearance.density;
     root.style.setProperty("zoom", String(appearance.zoom));
@@ -77,7 +79,7 @@ export default function App() {
       else root.style.removeProperty(property);
     }
     root.dataset.customAccent = String(Boolean(appearance.accent));
-    root.style.colorScheme = theme === "dark" ? "dark" : "light";
+    root.style.colorScheme = darkTheme ? "dark" : "light";
   }, [theme, appearance]);
 
   useEffect(() => {
