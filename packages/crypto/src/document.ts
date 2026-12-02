@@ -57,6 +57,15 @@ export function extractDocumentText(document: DocumentNode, includeSecrets = fal
     if (node.type === "mathBlock") {
       return [typeof attrs.expression === "string" ? attrs.expression : ""];
     }
+    if (node.type === "subscriptionTable") {
+      return rowsOf(attrs).flatMap((row) => [
+        typeof row.service === "string" ? row.service : "",
+        typeof row.email === "string" ? row.email : "",
+        typeof row.status === "string" ? row.status : "",
+        typeof row.cycle === "string" ? row.cycle : "",
+        typeof row.notes === "string" ? row.notes : ""
+      ]);
+    }
     return [node.text ?? "", ...childrenOf(node).flatMap(visit)];
   }
   return visit(document).filter(Boolean).join(" ");

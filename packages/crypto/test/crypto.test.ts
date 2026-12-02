@@ -207,9 +207,17 @@ describe("Vault crypto", () => {
       type: "doc" as const,
       content: [
         { type: "toggle", attrs: { title: "Links", open: true }, content: [{ type: "pageLink", attrs: { pageId: "p-1" } }] },
-        { type: "pageLink", attrs: { pageId: "p-2" } }
+        { type: "pageLink", attrs: { pageId: "p-2" } },
+        {
+          type: "subscriptionTable",
+          attrs: {
+            rows: [{ service: "GitHub Pro", email: "dev@gmail.com", status: "active", cycle: "monthly", notes: "Team" }]
+          }
+        }
       ]
     };
     expect(collectPageLinks(nestedDoc)).toEqual(["p-1", "p-2"]);
+    expect(extractDocumentText(nestedDoc)).toContain("GitHub Pro");
+    expect(extractDocumentText(nestedDoc)).toContain("dev@gmail.com");
   });
 });
