@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import { extractDocumentFields, extractDocumentText } from "@vault-tree/crypto";
 import { useTreeStore } from "../store/tree";
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("");
+  const [includeSecrets, setIncludeSecrets] = useState(false);
   const tree = useTreeStore();
   const results = useMemo(() => {
     const needle = query.toLowerCase();
@@ -12,24 +14,21 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       const searchable = [
         payload.title,
         ...payload.tags,
-        ...payload.blocks
-          .filter((block) => block.type === "field")
-          .map((block) => {
-            const data = block.data as { label?: string } | null;
-            return data?.label ?? "";
-          })
+        extractDocumentText(payload.content, includeSecrets),
+        ...extractDocumentFields(payload.content, includeSecrets).flatMap((field) => [field.label, field.value])
       ].join(" ").toLowerCase();
       return !needle || searchable.includes(needle);
     }).slice(0, 12);
-  }, [query, tree.rows, tree.payloads]);
+  }, [includeSecrets, query, tree.rows, tree.payloads]);
 
-  useEffect(() => { if (!open) setQuery(""); }, [open]);
+  useEffect(() => { if (!open) { setQuery(""); setIncludeSecrets(false); } }, [open]);
   if (!open) return null;
 
   return (
     <div className="palette-backdrop" onMouseDown={onClose}>
       <div className="palette" onMouseDown={(event) => event.stopPropagation()}>
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, tags, and field labels..." />
+        <label className="search-secrets-toggle"><input type="checkbox" checked={includeSecrets} onChange={(event) => setIncludeSecrets(event.target.checked)} /> Include secret text in search</label>
         <div className="palette-results">
           {results.map((row) => {
             const payload = tree.payloads.get(row.id);

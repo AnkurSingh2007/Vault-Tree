@@ -1,5 +1,6 @@
 export * from "./base.js";
 export * from "./schemas.js";
+export * from "./document.js";
 export * from "./kdf.js";
 export * from "./envelope.js";
 export * from "./vault.js";

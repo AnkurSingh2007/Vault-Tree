@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createKdfParams,
   deriveKek,
+  encryptBytes,
   decryptPage,
   encryptPage,
   generateDek,
@@ -10,7 +11,10 @@ import {
   wrapDek,
   createVerifier,
   verifyPassphrase,
-  migratePagePayload
+  migratePagePayload,
+  extractDocumentText,
+  extractEnvironmentBlocks,
+  extractDocumentFields
 } from "../src/index.js";
 
 const payload = {
@@ -20,8 +24,15 @@ const payload = {
   tags: ["work"],
   sort_key: "a0",
   template_id: null,
+  content: {
+    type: "doc" as const,
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "hello", marks: [{ type: "secret" }] }] },
+      { type: "paragraph" }
+    ]
+  },
   blocks: [{ id: "a0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "text", data: "hello" }],
-  schema_version: 1 as const
+  schema_version: 2 as const
 };
 
 describe("Vault crypto", () => {
@@ -101,8 +112,81 @@ describe("Vault crypto", () => {
     await expect(unwrapDek(oldKek, originalWrapped)).resolves.toBeDefined();
   });
 
+  it("migrates legacy block types while retaining the original blocks", () => {
+    const blocks = [
+      { id: "a0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "heading", data: { text: "Title", level: 1 } },
+      { id: "b0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "checklist", data: { checked: true, text: "Done" } },
+      { id: "c0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "field", data: { label: "Token", value: "private", secret: true } },
+      { id: "d0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "env_block", data: { rows: [{ key: "API_KEY", value: "private", secret: true }] } },
+      { id: "e0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "kv_table", data: { rows: [{ key: "region", value: "west" }] } },
+      { id: "f0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "page_link", data: { pageId: "page-id" } },
+      { id: "a1c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "table", data: { columns: [{ id: "key", name: "Key" }], rows: [{ cells: { key: "value" } }] } }
+    ];
+    const migrated = migratePagePayload({ title: "Legacy", schema_version: 1, blocks });
+    expect(migrated.schema_version).toBe(2);
+    expect(migrated.blocks).toEqual(blocks);
+    expect(migrated.content.content.map((node) => node.type)).toEqual([
+      "heading", "taskList", "secretField", "environmentBlock", "keyValueTable", "pageLink", "table", "paragraph"
+    ]);
+    expect(migrated.content.content[2].attrs).toEqual({ label: "Token", value: "private", secret: true });
+    expect(migrated.content.content.at(-1)).toEqual({ type: "paragraph" });
+    const multiline = migratePagePayload({
+      schema_version: 1,
+      blocks: [{ id: "b1c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "text", data: { text: "line one\nline two" } }]
+    });
+    expect(multiline.content.content[0].content).toEqual([
+      { type: "text", text: "line one" },
+      { type: "hardBreak" },
+      { type: "text", text: "line two" }
+    ]);
+  });
+
+  it("decrypts an encrypted v1 payload into a v2 document without losing blocks", async () => {
+    const dek = await generateDek();
+    const legacy = {
+      title: "Old page",
+      icon: null,
+      cover_color: null,
+      tags: [],
+      sort_key: "a0",
+      template_id: null,
+      blocks: [{ id: "a0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "text", data: { text: "legacy text" } }],
+      schema_version: 1
+    };
+    const envelope = await encryptBytes(dek, new TextEncoder().encode(JSON.stringify(legacy)), "legacy-row");
+    const decrypted = await decryptPage(dek, "legacy-row", envelope);
+    expect(decrypted.schema_version).toBe(2);
+    expect(decrypted.content.content[0]).toEqual({
+      type: "paragraph",
+      content: [{ type: "text", text: "legacy text" }]
+    });
+    expect(decrypted.blocks).toEqual(legacy.blocks);
+  });
+
   it("migrates missing schema version and rejects future versions", () => {
-    expect(migratePagePayload({ title: "Legacy" }).schema_version).toBe(1);
+    expect(migratePagePayload({ title: "Legacy" }).schema_version).toBe(2);
     expect(() => migratePagePayload({ schema_version: 99 })).toThrow("Unsupported");
+  });
+
+  it("extracts framework-free text and excludes secret content by default", () => {
+    const document = {
+      type: "doc" as const,
+      content: [
+        { type: "paragraph", content: [
+          { type: "text", text: "public" },
+          { type: "text", text: " marked", marks: [{ type: "secret" }] }
+        ] },
+        { type: "secretField", attrs: { label: "Token", value: "private", secret: true } },
+        { type: "environmentBlock", attrs: { language: "dotenv", rows: [
+          { key: "MODE", value: "test", secret: false },
+          { key: "API_KEY", value: "private", secret: true }
+        ] } }
+      ]
+    };
+    expect(extractDocumentText(document)).toBe("public MODE test API_KEY");
+    expect(extractDocumentText(document, true)).toContain("private");
+    expect(extractEnvironmentBlocks(document)[0].rows[1]).toEqual({ key: "API_KEY", value: "private", secret: true });
+    expect(extractDocumentFields(document)[0]).toEqual({ label: "Token", value: "", secret: true, kind: "secretField" });
+    expect(extractDocumentFields(document, true)[0].value).toBe("private");
   });
 });

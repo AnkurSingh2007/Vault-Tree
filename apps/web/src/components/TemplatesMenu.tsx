@@ -14,12 +14,13 @@ export function TemplatesMenu() {
     if (!vault.dek || !vault.userId) return;
     const template = starterTemplates.find((item) => item.name === name);
     if (!template) return;
-    const row = await createNode(vault.dek, vault.userId, selectedId, {
+    const payload = {
       ...template.payload,
       title: template.payload.title,
       blocks: template.payload.blocks.map((block) => ({ ...block, id: crypto.randomUUID() }))
-    });
-    tree.upsertRow(row, { ...template.payload, blocks: template.payload.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })) });
+    };
+    const row = await createNode(vault.dek, vault.userId, selectedId, payload);
+    tree.upsertRow(row, payload);
     tree.setSelected(row.id);
     setOpen(false);
   }

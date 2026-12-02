@@ -15,19 +15,24 @@ export function TagsBacklinks() {
     : [];
 
   const backlinks = tree.selectedId
-    ? tree.rows.filter((row) => tree.payloads.get(row.id)?.blocks.some((block) => {
-        const data = block.data as {
-          pageId?: string;
-          columns?: Array<{ id: string; type?: string }>;
-          rows?: Array<{ cells?: Record<string, string> }>;
-        } | null;
-        if (block.type === "page_link") return data?.pageId === tree.selectedId;
-        if (block.type !== "table" || !data?.columns || !data.rows) return false;
-        const relationColumns = data.columns.filter((column) => column.type === "page");
-        return data.rows.some((tableRow) =>
-          relationColumns.some((column) => tableRow.cells?.[column.id] === tree.selectedId)
+    ? tree.rows.filter((row) => {
+        const page = tree.payloads.get(row.id);
+        const hasDocumentLink = page?.content.content.some((node) =>
+          node.type === "pageLink" && node.attrs?.pageId === tree.selectedId
         );
-      }))
+        const hasLegacyTableLink = page?.blocks.some((block) => {
+          if (block.type !== "table") return false;
+          const data = block.data as {
+            columns?: Array<{ id: string; type?: string }>;
+            rows?: Array<{ cells?: Record<string, string> }>;
+          } | null;
+          const relationColumns = data?.columns?.filter((column) => column.type === "page") ?? [];
+          return data?.rows?.some((tableRow) =>
+            relationColumns.some((column) => tableRow.cells?.[column.id] === tree.selectedId)
+          ) ?? false;
+        });
+        return Boolean(hasDocumentLink || hasLegacyTableLink);
+      })
     : [];
 
   return (

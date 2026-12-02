@@ -63,8 +63,9 @@ export function defaultPayload(title = "Untitled"): PagePayload {
     tags: [],
     sort_key: "a0",
     template_id: null,
+    content: { type: "doc", content: [{ type: "paragraph" }] },
     blocks: [],
-    schema_version: 1
+    schema_version: 2
   };
 }
 

@@ -51,6 +51,12 @@ The Supabase login password authenticates you. A separate secret key derives a K
 
 Every page payload is encrypted as JSON with AES-256-GCM using a fresh 12-byte IV. The row ID and envelope version are bound as additional authenticated data.
 
+### Continuous page documents
+
+Page bodies are TipTap/ProseMirror JSON stored in the encrypted payload's `content` field. Payload schema version 2 migrates existing version-1 `blocks[]` into document nodes during local decryption and retains the original `blocks` array for compatibility. Editor changes are encrypted and autosaved after an 800 ms debounce; the document and its per-page undo history stay in the browser.
+
+The editor uses pinned TipTap 2.27.3 packages. Pasted HTML is stripped of executable content, event handlers, inline styles, and images; the response CSP also disallows remote images and inline scripts. TipTap works with the existing external stylesheet, so the CSP does not allow `unsafe-inline` styles or scripts. Search omits secret-marked text and secret field values unless "Include secret text in search" is enabled. The framework-independent crypto package exports helpers to extract document text, fields, and environment blocks without a DOM.
+
 ### Forgotten passphrase
 
 The account's login password can be reset by email; resetting it does not recover or change the separate vault secret key. A separately generated recovery code can unlock the same vault if it was saved offline. Losing both the passphrase and recovery code makes the data unrecoverable.

@@ -182,8 +182,9 @@ export function SecurityKeysSettings({
       tags: [],
       sort_key: "a0",
       template_id: null,
+      content: { type: "doc", content: [{ type: "paragraph" }] },
       blocks: [],
-      schema_version: 1
+      schema_version: 2
     });
     await decryptPage(candidateDek, "key-change-verification", testEnvelope);
   }

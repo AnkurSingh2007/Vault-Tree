@@ -1,5 +1,6 @@
 import { base64ToBytes, bytesToBase64, randomBytes, utf8Bytes } from "./base.js";
 import { pagePayloadSchema, templatePayloadSchema, type PagePayload, type TemplatePayload } from "./schemas.js";
+import { migratePagePayload } from "./migrate.js";
 
 export const ENVELOPE_VERSION = 1;
 
@@ -47,7 +48,7 @@ export async function encryptPage(key: CryptoKey, rowId: string, payload: PagePa
 
 export async function decryptPage(key: CryptoKey, rowId: string, envelope: EncryptedEnvelope): Promise<PagePayload> {
   const plaintext = await decryptBytes(key, envelope, rowId);
-  return pagePayloadSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)));
+  return migratePagePayload(JSON.parse(new TextDecoder().decode(plaintext)));
 }
 
 export async function encryptTemplate(key: CryptoKey, rowId: string, payload: TemplatePayload): Promise<EncryptedEnvelope> {

@@ -1,15 +1,16 @@
 import { useState } from "react";
+import { extractEnvironmentBlocks } from "@vault-tree/crypto";
 import { useTreeStore } from "../store/tree";
 
-function envRows(block: unknown): Record<string, string> {
-  const data = block as { rows?: Array<{ key: string; value: string }> };
-  return Object.fromEntries((data.rows ?? []).map((row) => [row.key, row.value]));
+function envRows(document: Parameters<typeof extractEnvironmentBlocks>[0]): Record<string, string> {
+  const first = extractEnvironmentBlocks(document)[0];
+  return Object.fromEntries((first?.rows ?? []).map((row) => [row.key, row.value]));
 }
 
 export function EnvDiff() {
   const tree = useTreeStore();
   const envPages = tree.rows.filter((row) =>
-    tree.payloads.get(row.id)?.blocks.some((block) => block.type === "env_block")
+    extractEnvironmentBlocks(tree.payloads.get(row.id)?.content ?? { type: "doc", content: [] }).length > 0
   );
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -17,10 +18,8 @@ export function EnvDiff() {
   const diff = (left && right) ? (() => {
     const leftPayload = tree.payloads.get(left);
     const rightPayload = tree.payloads.get(right);
-    const leftBlock = leftPayload?.blocks.find((block) => block.type === "env_block")?.data;
-    const rightBlock = rightPayload?.blocks.find((block) => block.type === "env_block")?.data;
-    const a = envRows(leftBlock);
-    const b = envRows(rightBlock);
+    const a = envRows(leftPayload?.content ?? { type: "doc", content: [] });
+    const b = envRows(rightPayload?.content ?? { type: "doc", content: [] });
     const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
     return keys.map((key) => ({
       key,

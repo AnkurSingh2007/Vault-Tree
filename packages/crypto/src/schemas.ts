@@ -6,6 +6,32 @@ export const blockSchema = z.object({
   data: z.unknown()
 });
 
+const documentMarkSchema = z.object({
+  type: z.string().min(1),
+  attrs: z.record(z.unknown()).optional()
+});
+
+export interface DocumentNode {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: DocumentNode[];
+  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+  text?: string;
+}
+
+export const documentNodeSchema: z.ZodType<DocumentNode> = z.lazy(() => z.object({
+  type: z.string().min(1),
+  attrs: z.record(z.unknown()).optional(),
+  content: z.array(documentNodeSchema).optional(),
+  marks: z.array(documentMarkSchema).optional(),
+  text: z.string().optional()
+}));
+
+export const pageDocumentSchema = z.object({
+  type: z.literal("doc"),
+  content: z.array(documentNodeSchema).min(1)
+});
+
 export const pagePayloadSchema = z.object({
   title: z.string(),
   icon: z.string().nullable(),
@@ -14,8 +40,9 @@ export const pagePayloadSchema = z.object({
   sort_key: z.string(),
   template_id: z.string().nullable(),
   font_style: z.enum(["sans", "serif", "mono"]).optional(),
+  content: pageDocumentSchema,
   blocks: z.array(blockSchema),
-  schema_version: z.literal(1)
+  schema_version: z.literal(2)
 });
 
 export type PagePayload = z.infer<typeof pagePayloadSchema>;
