@@ -28,6 +28,8 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
   const [confirmedLoss, setConfirmedLoss] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
 
   async function unlock(event: FormEvent) {
     event.preventDefault();
@@ -43,6 +45,34 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
       useVaultStore.getState().setUnlocked(userId, dek);
     } catch (cause) {
       setError(cause instanceof Error && cause.message === "Incorrect secret key" ? "Incorrect secret key" : "Incorrect secret key");
+    } finally {
+      setBusy(false);
+    }
+
+  }
+
+  async function unlockWithRecovery(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (!meta?.recovery_kdf_params || !meta.recovery_wrapped_dek || !meta.recovery_dek_iv
+        || !meta.recovery_verifier_ciphertext || !meta.recovery_verifier_iv) {
+        throw new Error("Recovery code is not configured for this vault");
+      }
+      const code = recoveryCode.replace(/[\s-]/g, "").toUpperCase();
+      if (!/^[\dA-F]{32}$/.test(code)) throw new Error("Enter the 32-character recovery code");
+      const kek = await deriveKek(code, meta.recovery_kdf_params);
+      const valid = await verifyPassphrase(kek, {
+        ciphertext: meta.recovery_verifier_ciphertext,
+        iv: meta.recovery_verifier_iv
+      });
+      if (!valid) throw new Error("Recovery code is incorrect");
+      const dek = await unwrapDek(kek, { ciphertext: meta.recovery_wrapped_dek, iv: meta.recovery_dek_iv });
+      clearSecret();
+      useVaultStore.getState().setUnlocked(userId, dek, "recovery");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not unlock with recovery code");
     } finally {
       setBusy(false);
     }
@@ -64,11 +94,23 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
       await createVaultMeta(userId, params, wrapped, verifier);
       onVaultMetaChange({
         user_id: userId,
+        key_revision: 1,
         kdf_params: params,
         wrapped_dek: wrapped.ciphertext,
         dek_iv: wrapped.iv,
         verifier_ciphertext: verifier.ciphertext,
-        verifier_iv: verifier.iv
+        verifier_iv: verifier.iv,
+        previous_kdf_params: null,
+        previous_wrapped_dek: null,
+        previous_dek_iv: null,
+        previous_verifier_ciphertext: null,
+        previous_verifier_iv: null,
+        previous_key_valid_until: null,
+        recovery_kdf_params: null,
+        recovery_wrapped_dek: null,
+        recovery_dek_iv: null,
+        recovery_verifier_ciphertext: null,
+        recovery_verifier_iv: null
       });
       rememberSecret(passphrase);
       useVaultStore.getState().setUnlocked(userId, await unwrapDek(kek, wrapped));
@@ -93,7 +135,7 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
           <h2>Create your vault</h2>
           <p>Choose the secret key that encrypts your private data.</p>
         </div>
-          <p className="warning">There is no recovery. Losing this secret key makes your data unrecoverable.</p>
+          <p className="warning">You can create a recovery code in Security &gt; Keys after setup. Until then, losing this secret key makes your data unrecoverable.</p>
           <form className="auth-form auth-form-modern" onSubmit={createVault}>
             <label htmlFor="vault-key">Vault secret key</label>
             <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-key" type="password" autoComplete="new-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required /></div>
@@ -101,7 +143,7 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
             <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-key-confirm" type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></div>
             <label className="check">
               <input type="checkbox" checked={confirmedLoss} onChange={(event) => setConfirmedLoss(event.target.checked)} />
-              I understand a lost secret key cannot recover this vault
+              I understand that without a recovery code, a lost secret key cannot recover this vault
             </label>
             {error && <div className="error">{error}</div>}
             <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Creating…" : "Create encrypted vault"} {!busy && <span>→</span>}</button>
@@ -118,13 +160,23 @@ export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
           <h2>Unlock your vault</h2>
           <p>Enter your separate vault secret key to decrypt your pages.</p>
         </div>
-        <form className="auth-form auth-form-modern" onSubmit={unlock}>
+        {useRecovery ? (
+          <form className="auth-form auth-form-modern" onSubmit={unlockWithRecovery}>
+            <label htmlFor="vault-recovery-code">Recovery code</label>
+            <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-recovery-code" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} autoComplete="off" autoFocus required /></div>
+            {error && <div className="error">{error}</div>}
+            <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock with recovery code"} {!busy && <span>→</span>}</button>
+            <button className="link-button" type="button" onClick={() => { setUseRecovery(false); setError(""); }}>Use vault secret key instead</button>
+            <button className="link-button" type="button" onClick={signOut}>Sign out of account</button>
+          </form>
+        ) : <form className="auth-form auth-form-modern" onSubmit={unlock}>
           <label htmlFor="vault-secret">Vault secret key</label>
           <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-secret" type="password" autoComplete="current-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required autoFocus /></div>
           {error && <div className="error">{error}</div>}
           <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock vault"} {!busy && <span>→</span>}</button>
+          {meta.recovery_wrapped_dek && <button className="link-button" type="button" onClick={() => { setUseRecovery(true); setError(""); }}>Use recovery code</button>}
           <button className="link-button" type="button" onClick={signOut}>Sign out of account</button>
-        </form>
+        </form>}
     </AuthFrame>
   );
 }

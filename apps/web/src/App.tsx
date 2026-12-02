@@ -13,12 +13,14 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { useThemeStore } from "./store/theme";
 import { PasswordRecoveryScreen } from "./pages/PasswordRecoveryScreen";
+import { SecurityKeysSettings } from "./components/SecurityKeysSettings";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [palette, setPalette] = useState(false);
   const [recoveringPassword, setRecoveringPassword] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const unlocked = useVaultStore((state) => state.unlocked);
   const theme = useThemeStore((state) => state.theme);
   const appearance = useThemeStore((state) => state.appearance);
@@ -165,6 +167,9 @@ export default function App() {
         </div>
         <div className="topbar-actions">
           <ThemeSwitcher />
+          <button className="settings-trigger" onClick={() => setSettingsOpen((value) => !value)} aria-pressed={settingsOpen}>
+            {settingsOpen ? "Workspace" : "Settings"}
+          </button>
           <button className="quick-command" onClick={() => setPalette(true)}>
             <span>Quick find</span><kbd>⌘ K</kbd>
           </button>
@@ -172,7 +177,17 @@ export default function App() {
         </div>
       </header>
       <TreeSidebar />
-      <PageEditor />
+      <div className="workspace-main">
+        <div hidden={settingsOpen}><PageEditor /></div>
+        {settingsOpen && vaultMeta && (
+          <SecurityKeysSettings
+            userId={session.user.id}
+            meta={vaultMeta}
+            onMetaChange={(meta) => queryClient.setQueryData<VaultMetaRow | null>(["vault-meta", session.user.id], meta)}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </main>
   );

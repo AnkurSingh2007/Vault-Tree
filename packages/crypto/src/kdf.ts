@@ -18,9 +18,9 @@ export const DEFAULT_KDF_PARAMS: Omit<KdfParams, "salt"> = {
   hashLength: 32
 };
 
-export function createKdfParams(): KdfParams {
+export function createKdfParams(overrides: Partial<Omit<KdfParams, "salt" | "algorithm">> = {}): KdfParams {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  return { ...DEFAULT_KDF_PARAMS, salt: bytesToBase64(salt) };
+  return { ...DEFAULT_KDF_PARAMS, ...overrides, algorithm: "argon2id", salt: bytesToBase64(salt) };
 }
 
 export async function deriveKek(passphrase: string, params: KdfParams): Promise<CryptoKey> {

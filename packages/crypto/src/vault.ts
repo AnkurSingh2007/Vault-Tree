@@ -18,12 +18,28 @@ export async function wrapDek(kek: CryptoKey, dek: CryptoKey): Promise<WrappedKe
 }
 
 export async function unwrapDek(kek: CryptoKey, wrapped: WrappedKey): Promise<CryptoKey> {
+  const raw = await unwrapDekBytes(kek, wrapped);
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function unwrapDekBytes(kek: CryptoKey, wrapped: WrappedKey): Promise<Uint8Array> {
   const raw = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: base64ToBytes(wrapped.iv) },
     kek,
     base64ToBytes(wrapped.ciphertext)
   );
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  return new Uint8Array(raw);
+}
+
+export async function rewrapDek(oldKek: CryptoKey, wrapped: WrappedKey, newKek: CryptoKey): Promise<WrappedKey> {
+  const raw = await unwrapDekBytes(oldKek, wrapped);
+  try {
+    const iv = randomBytes(12);
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, newKek, raw);
+    return { ciphertext: bytesToBase64(new Uint8Array(ciphertext)), iv: bytesToBase64(iv) };
+  } finally {
+    raw.fill(0);
+  }
 }
 
 export async function createVerifier(kek: CryptoKey, rowId = "vault-verifier"): Promise<{ ciphertext: string; iv: string }> {

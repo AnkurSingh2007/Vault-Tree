@@ -5,6 +5,7 @@ import {
   decryptPage,
   encryptPage,
   generateDek,
+  rewrapDek,
   unwrapDek,
   wrapDek,
   createVerifier,
@@ -69,6 +70,35 @@ describe("Vault crypto", () => {
 
     const wrongKek = await deriveKek("wrong passphrase", params);
     await expect(verifyPassphrase(wrongKek, verifier)).resolves.toBe(false);
+  });
+
+  it("changes the passphrase wrapper while preserving access to existing encrypted pages", async () => {
+    const oldParams = createKdfParams();
+    const newParams = createKdfParams();
+    expect(newParams.salt).not.toBe(oldParams.salt);
+    const oldKek = await deriveKek("old unique test passphrase", oldParams);
+    const newKek = await deriveKek("new unique test passphrase", newParams);
+    const dek = await generateDek(true);
+    const originalWrapped = await wrapDek(oldKek, dek);
+    const pages = await Promise.all([
+      encryptPage(dek, "existing-row-1", payload),
+      encryptPage(dek, "existing-row-2", { ...payload, title: "Supabase" })
+    ]);
+
+    const nextWrapped = await rewrapDek(oldKek, originalWrapped, newKek);
+    const nextDek = await unwrapDek(newKek, nextWrapped);
+    await expect(decryptPage(nextDek, "existing-row-1", pages[0])).resolves.toEqual(payload);
+    await expect(decryptPage(nextDek, "existing-row-2", pages[1])).resolves.toEqual({ ...payload, title: "Supabase" });
+    await expect(unwrapDek(oldKek, nextWrapped)).rejects.toBeDefined();
+
+    const rollback = await rewrapDek(newKek, nextWrapped, oldKek);
+    const restoredDek = await unwrapDek(oldKek, rollback);
+    await expect(decryptPage(restoredDek, "existing-row-1", pages[0])).resolves.toEqual(payload);
+    await expect(unwrapDek(newKek, rollback)).rejects.toBeDefined();
+
+    const incorrectKek = await deriveKek("not the current key", oldParams);
+    await expect(rewrapDek(incorrectKek, originalWrapped, newKek)).rejects.toBeDefined();
+    await expect(unwrapDek(oldKek, originalWrapped)).resolves.toBeDefined();
   });
 
   it("migrates missing schema version and rejects future versions", () => {

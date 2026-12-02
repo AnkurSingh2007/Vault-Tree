@@ -57,6 +57,7 @@ export function PageEditor() {
   const saveFailed = useRef(false);
   const saveImmediately = useRef(false);
   const pendingSave = useRef<{ dek: CryptoKey; row: NonNullable<typeof row>; payload: PagePayload } | null>(null);
+  const saveWaiters = useRef<Array<{ resolve: () => void; reject: (error: Error) => void }>>([]);
   const textareas = useRef(new Map<string, HTMLTextAreaElement>());
   const textSelection = useRef<{ id: string; start: number; end: number } | null>(null);
 
@@ -64,6 +65,21 @@ export function PageEditor() {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     if (revealTimer.current) window.clearTimeout(revealTimer.current);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Editor closed before pending changes could be saved.")));
+  }, []);
+
+  useEffect(() => {
+    const requestSave = (event: Event) => {
+      const request = event as CustomEvent<{ resolve: () => void; reject: (error: Error) => void }>;
+      if (!pendingSave.current && !saveInFlight.current) {
+        request.detail.resolve();
+        return;
+      }
+      saveWaiters.current.push(request.detail);
+      saveNow();
+    };
+    window.addEventListener("vault-tree:flush-pending-save", requestSave);
+    return () => window.removeEventListener("vault-tree:flush-pending-save", requestSave);
   }, []);
 
   useEffect(() => {
@@ -96,13 +112,17 @@ export function PageEditor() {
       .then((updated) => {
         const latest = pendingSave.current;
         upsertRow(updated, latest?.row.id === job.row.id ? latest.payload : job.payload);
-        if (!latest) setSaveState("saved");
+        if (!latest) {
+          setSaveState("saved");
+          saveWaiters.current.splice(0).forEach((waiter) => waiter.resolve());
+        }
       })
       .catch(() => {
         if (!pendingSave.current) pendingSave.current = job;
         saveFailed.current = true;
         saveImmediately.current = false;
         setSaveState("error");
+        saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Pending page changes could not be saved.")));
       })
       .finally(() => {
         saveInFlight.current = false;

@@ -23,6 +23,22 @@ export async function fetchNodes(): Promise<NodeRow[]> {
   return (data ?? []) as NodeRow[];
 }
 
+export async function fetchAllNodesForBackup(): Promise<NodeRow[]> {
+  const rows: NodeRow[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("nodes")
+      .select("id,user_id,parent_id,ciphertext,iv,version,created_at,updated_at")
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const page = (data ?? []) as NodeRow[];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
 export async function decryptSkeleton(dek: CryptoKey, rows: NodeRow[]): Promise<Map<string, PagePayload>> {
   const entries = await Promise.all(rows.map(async (row) => {
     try {

@@ -53,8 +53,15 @@ Every page payload is encrypted as JSON with AES-256-GCM using a fresh 12-byte I
 
 ### Forgotten passphrase
 
-**There is no recovery.** Losing the vault secret key makes all encrypted data unrecoverable.
-The account's login password can be reset by email; resetting it does not recover or change the separate vault secret key.
+The account's login password can be reset by email; resetting it does not recover or change the separate vault secret key. A separately generated recovery code can unlock the same vault if it was saved offline. Losing both the passphrase and recovery code makes the data unrecoverable.
+
+### Settings → Security → Keys
+
+The security settings let an unlocked user change the vault passphrase, upgrade Argon2id parameters, create or replace an offline recovery code, and explicitly revert a passphrase/KDF change for seven days. Each operation requires a freshly downloaded encrypted full-vault backup, re-authentication, local DEK verification, and a single optimistic-concurrency-protected `vault_meta` update. Changing the passphrase re-wraps the existing DEK; page ciphertext is unchanged. The prior wrapper is removed by the hourly `pg_cron` job after its rollback window expires.
+
+Recovery codes contain 128 bits of random entropy. They are shown only during setup/regeneration; save them offline. The recovery wrapper is stored encrypted in Supabase alongside the passphrase wrapper, and recovery-code replacement invalidates the previous code. Security events are encrypted with the DEK in this browser's local storage only.
+
+This implementation supports the existing single vault per account. Separate Main/High-security vaults, device-specific keys, and DEK rotation (for suspected DEK exposure) are not implemented. A passphrase change does not revoke already unlocked sessions; those sessions can continue until they lock, and must use the new passphrase at their next unlock.
 
 ### Server-visible metadata
 
