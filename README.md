@@ -60,6 +60,10 @@ The account's login password can be reset by email; resetting it does not recove
 
 Supabase can observe row IDs, user IDs, `parent_id`, node count, ciphertext sizes, timestamps, ciphertext, IVs, and vault metadata presence. Tree shape, node count, and update times are therefore visible. Page and template plaintext, names, titles, tags, notes, values, and ordering are protected.
 
+### Appearance preferences
+
+The appearance panel provides theme presets, editable accent/page/surface/text/border color tokens, 90–130% whole-page zoom, compact/comfortable/spacious density, typeface selection, and a high-contrast mode. These preferences are stored locally in the browser and are not uploaded to Supabase.
+
 ## Development phases
 
 - `packages/crypto` is framework-free and may be reused by the future CLI.

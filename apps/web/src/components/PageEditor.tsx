@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PagePayload, PageBlock } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
@@ -48,10 +48,6 @@ export function PageEditor() {
   const [mode, setMode] = useState<EditorMode>("write");
   const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
   const [tableError, setTableError] = useState("");
-  const [editorZoom, setEditorZoom] = useState(() => {
-    const saved = Number(localStorage.getItem("vault-tree.editor-zoom"));
-    return Number.isFinite(saved) && saved >= 1 && saved <= 1.3 ? saved : 1.1;
-  });
   const revealTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef(false);
@@ -122,14 +118,6 @@ export function PageEditor() {
     saveFailed.current = false;
     setSaveState("saving");
     flushSave();
-  }
-
-  function adjustZoom(amount: number) {
-    setEditorZoom((current) => {
-      const next = Math.min(1.3, Math.max(1, Math.round((current + amount) * 100) / 100));
-      localStorage.setItem("vault-tree.editor-zoom", String(next));
-      return next;
-    });
   }
 
   function revealAll() {
@@ -723,19 +711,6 @@ export function PageEditor() {
   return (
     <section
       className={`editor notes-editor font-${payload.font_style ?? "sans"}`}
-      style={{
-        "--editor-body-size": `${12 * editorZoom}px`,
-        "--editor-heading-size": `${20 * editorZoom}px`,
-        "--editor-title-size": `${34 * editorZoom}px`,
-        "--editor-mobile-title-size": `${23 * editorZoom}px`,
-        "--editor-meta-size": `${10 * editorZoom}px`,
-        "--editor-toolbar-size": `${9 * editorZoom}px`,
-        "--editor-preview-size": `${12 * editorZoom}px`,
-        "--editor-preview-heading-size": `${21 * editorZoom}px`,
-        "--editor-preview-h1-size": `${27 * editorZoom}px`,
-        "--editor-preview-h3-size": `${16 * editorZoom}px`,
-        "--editor-table-size": `${11 * editorZoom}px`
-      } as CSSProperties}
     >
       <div className="breadcrumb">Workspace <span>/</span> Pages <span>/</span> {payload.title}</div>
       <div className="page-title-row">
@@ -811,11 +786,6 @@ export function PageEditor() {
         <div className="note-editor-footer">
           <div className="note-footer-left">
             <span>{wordCount} {wordCount === 1 ? "word" : "words"} · encrypted note</span>
-            <div className="editor-zoom-control" aria-label="Editor text size">
-              <button aria-label="Decrease editor text size" title="Decrease text size" disabled={editorZoom <= 1} onClick={() => adjustZoom(-0.05)}>A−</button>
-              <span>{Math.round(editorZoom * 100)}%</span>
-              <button aria-label="Increase editor text size" title="Increase text size" disabled={editorZoom >= 1.3} onClick={() => adjustZoom(0.05)}>A+</button>
-            </div>
           </div>
           <div className="note-save-controls">
             <span className={`save-status ${saveState}`}><i />{saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed" : "All changes saved"}</span>

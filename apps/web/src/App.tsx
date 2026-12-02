@@ -21,6 +21,7 @@ export default function App() {
   const [recoveringPassword, setRecoveringPassword] = useState(false);
   const unlocked = useVaultStore((state) => state.unlocked);
   const theme = useThemeStore((state) => state.theme);
+  const appearance = useThemeStore((state) => state.appearance);
   const queryClient = useQueryClient();
   const userId = session?.user.id;
   const {
@@ -48,9 +49,36 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
-  }, [theme]);
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.contrast = appearance.contrast;
+    root.dataset.density = appearance.density;
+    root.style.setProperty("zoom", String(appearance.zoom));
+    root.style.setProperty(
+      "--ui-font-family",
+      appearance.font === "serif"
+        ? 'Georgia, "Times New Roman", serif'
+        : appearance.font === "mono"
+          ? 'ui-monospace, SFMono-Regular, Menlo, monospace'
+          : 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    );
+    const customTokens = [
+      ["accent", "--ui-accent"],
+      ["page", "--ui-page"],
+      ["surface", "--ui-panel"],
+      ["surface", "--ui-raised"],
+      ["text", "--ui-text"],
+      ["border", "--ui-border"],
+      ["border", "--ui-sidebar-border"]
+    ] as const;
+    for (const [setting, property] of customTokens) {
+      const value = appearance[setting];
+      if (value) root.style.setProperty(property, value);
+      else root.style.removeProperty(property);
+    }
+    root.dataset.customAccent = String(Boolean(appearance.accent));
+    root.style.colorScheme = theme === "dark" ? "dark" : "light";
+  }, [theme, appearance]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
