@@ -1,0 +1,9 @@
+{
+  "name": "vault-tree",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "test": "corepack pnpm --filter @vault-tree/crypto test",
+    "build": "corepack pnpm --filter @vault-tree/crypto build && corepack pnpm --filter @vault-tree/web build"
+  }
+}

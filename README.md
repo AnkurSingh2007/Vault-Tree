@@ -1,0 +1,69 @@
+# Vault Tree
+
+Vault Tree is a static React + Vite credential and project manager. Supabase provides authentication and opaque encrypted blob storage only. The server never receives page titles, blocks, tags, secrets, or ordering.
+
+## Monorepo layout
+
+```text
+apps/web/                 React application
+packages/crypto/          Framework-free Web Crypto and Zod implementation
+supabase/migrations/      Postgres schema, RLS, and updated_at trigger
+```
+
+## Setup
+
+1. Create a Supabase project and run `supabase/migrations/202512020001_initial.sql`.
+2. Copy `.env.example` to `apps/web/.env.local` and set:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+3. Install and run:
+
+```bash
+corepack pnpm install
+corepack pnpm --filter @vault-tree/web dev
+```
+
+Build static output with:
+
+```bash
+corepack pnpm build
+```
+
+Deploy `apps/web/dist` to Cloudflare Pages, Netlify, or GitHub Pages. Set the two Vite variables in the deployment environment.
+
+### GitHub Actions / GitHub Pages
+
+The workflow at `.github/workflows/deploy.yml` runs tests and a production build on pull requests, then deploys pushes to `main` and manually dispatched runs to GitHub Pages.
+
+1. In repository **Settings → Secrets and variables → Actions**, add:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+2. In **Settings → Pages**, set the build and deployment source to **GitHub Actions**.
+
+The workflow requires these secrets for deploys and never prints their values. The anon key is intended for browser use and must be protected by the configured RLS policies. **Never add a Supabase service-role key** to the frontend or GitHub Actions secrets for this app.
+
+GitHub Pages does not apply the `public/_headers` file, so deployments there do not receive the custom CSP and security response headers. Use Cloudflare Pages or Netlify if enforcing those headers is a deployment requirement.
+
+## Security model
+
+The Supabase login password authenticates you. A separate secret key derives a KEK with Argon2id, wraps a random AES-256-GCM DEK, and is never sent to Supabase. The DEK is held only in memory after unlock. The secret key is retained only in `sessionStorage` for tab-session re-derivation and is cleared on logout or lock.
+
+Every page payload is encrypted as JSON with AES-256-GCM using a fresh 12-byte IV. The row ID and envelope version are bound as additional authenticated data.
+
+### Forgotten passphrase
+
+**There is no recovery.** Losing the vault secret key makes all encrypted data unrecoverable.
+
+### Server-visible metadata
+
+Supabase can observe row IDs, user IDs, `parent_id`, node count, ciphertext sizes, timestamps, ciphertext, IVs, and vault metadata presence. Tree shape, node count, and update times are therefore visible. Page and template plaintext, names, titles, tags, notes, values, and ordering are protected.
+
+## Development phases
+
+- `packages/crypto` is framework-free and may be reused by the future CLI.
+- Future CLI paths resolve by decrypting titles and walking `parent_id`.
+- Plugins and Docker support are roadmap items.
+
+## Import/export
+
+Encrypted page exports use the Vault Tree envelope and retain the existing row format. Plaintext export requires re-entering the secret key and a confirmation warning.

@@ -1,0 +1,45 @@
+import { base64ToBytes, bytesToBase64, randomBytes, utf8Bytes } from "./base.js";
+import { decryptBytes, encryptBytes } from "./envelope.js";
+
+export interface WrappedKey {
+  ciphertext: string;
+  iv: string;
+}
+
+export async function generateDek(extractable = false): Promise<CryptoKey> {
+  return crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
+}
+
+export async function wrapDek(kek: CryptoKey, dek: CryptoKey): Promise<WrappedKey> {
+  const raw = await crypto.subtle.exportKey("raw", dek);
+  const iv = randomBytes(12);
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, kek, raw);
+  return { ciphertext: bytesToBase64(new Uint8Array(encrypted)), iv: bytesToBase64(iv) };
+}
+
+export async function unwrapDek(kek: CryptoKey, wrapped: WrappedKey): Promise<CryptoKey> {
+  const raw = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64ToBytes(wrapped.iv) },
+    kek,
+    base64ToBytes(wrapped.ciphertext)
+  );
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function createVerifier(kek: CryptoKey, rowId = "vault-verifier"): Promise<{ ciphertext: string; iv: string }> {
+  const envelope = await encryptBytes(kek, utf8Bytes("vault-tree-verifier-v1"), rowId);
+  return { ciphertext: envelope.ciphertext, iv: envelope.iv };
+}
+
+export async function verifyPassphrase(kek: CryptoKey, verifier: { ciphertext: string; iv: string }): Promise<boolean> {
+  try {
+    const plaintext = await decryptBytes(kek, {
+      ciphertext: verifier.ciphertext,
+      iv: verifier.iv,
+      version: 1
+    }, "vault-verifier");
+    return new TextDecoder().decode(plaintext) === "vault-tree-verifier-v1";
+  } catch {
+    return false;
+  }
+}
