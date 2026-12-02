@@ -45,11 +45,11 @@ export function ThemeSwitcher() {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="Open appearance controls"
+        aria-label="Appearance and theme"
         onClick={() => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">{choices.find((choice) => choice.value === theme)?.icon}</span>
-        <span className="theme-trigger-label">{choices.find((choice) => choice.value === theme)?.label}</span>
+        <span className="theme-swatch-dot" aria-hidden="true">{choices.find((choice) => choice.value === theme)?.icon}</span>
+        <span className="theme-trigger-label">Theme</span>
         <span className="theme-chevron" aria-hidden="true">⌄</span>
       </button>
       {open && (

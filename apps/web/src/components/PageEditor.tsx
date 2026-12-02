@@ -30,6 +30,15 @@ const COVER_PRESETS: Array<{ label: string; value: string }> = [
   { label: "Obsidian", value: "linear-gradient(135deg, #16181d 0%, #343b46 100%)" }
 ];
 
+const STARTER_CHIPS: Array<{ kind: InsertKind; icon: string; label: string }> = [
+  { kind: "secret-field", icon: "🔐", label: "Secret field" },
+  { kind: "env", icon: "{}", label: ".env block" },
+  { kind: "key-value", icon: "≡", label: "Key / value" },
+  { kind: "table", icon: "⊞", label: "Table" },
+  { kind: "callout", icon: "💡", label: "Callout" },
+  { kind: "toggle", icon: "▸", label: "Toggle" }
+];
+
 const EMPTY_SLASH: SlashState = { open: false, query: "", range: null, coords: null };
 
 export function PageEditor() {
@@ -43,10 +52,14 @@ export function PageEditor() {
   const upsertRow = useTreeStore((state) => state.upsertRow);
 
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [showFormatBar, setShowFormatBar] = useState(true);
+  const [fullWidth, setFullWidth] = useState(() => localStorage.getItem("vault-tree.page-width") !== "centered");
   const [insertMenu, setInsertMenu] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const [addingTag, setAddingTag] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
   const [toolbarLinkOpen, setToolbarLinkOpen] = useState(false);
   const [toolbarLinkUrl, setToolbarLinkUrl] = useState("");
   const [slashState, setSlashState] = useState<SlashState>(EMPTY_SLASH);
@@ -63,7 +76,7 @@ export function PageEditor() {
   const insertPopoverRef = useRef<HTMLDivElement | null>(null);
   const iconPopoverRef = useRef<HTMLDivElement | null>(null);
   const coverPopoverRef = useRef<HTMLDivElement | null>(null);
-  const outlinePopoverRef = useRef<HTMLDivElement | null>(null);
+  const pageMenuRef = useRef<HTMLDivElement | null>(null);
 
   const setPayload = useCallback((next: PagePayload) => {
     if (!row || !dek) return;
@@ -161,7 +174,8 @@ export function PageEditor() {
     setInsertMenu(false);
     setIconPickerOpen(false);
     setCoverPickerOpen(false);
-    setOutlineOpen(false);
+    setPageMenuOpen(false);
+    setAddingTag(false);
     setToolbarLinkOpen(false);
   }, [selectedId]);
 
@@ -178,7 +192,7 @@ export function PageEditor() {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [payload?.title, selectedId]);
+  }, [payload?.title, selectedId, fullWidth]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -195,20 +209,20 @@ export function PageEditor() {
   });
 
   useEffect(() => {
-    if (!insertMenu && !iconPickerOpen && !coverPickerOpen && !outlineOpen) return;
+    if (!insertMenu && !iconPickerOpen && !coverPickerOpen && !pageMenuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (insertMenu && !insertPopoverRef.current?.contains(target)) setInsertMenu(false);
       if (iconPickerOpen && !iconPopoverRef.current?.contains(target)) setIconPickerOpen(false);
       if (coverPickerOpen && !coverPopoverRef.current?.contains(target)) setCoverPickerOpen(false);
-      if (outlineOpen && !outlinePopoverRef.current?.contains(target)) setOutlineOpen(false);
+      if (pageMenuOpen && !pageMenuRef.current?.contains(target)) setPageMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setInsertMenu(false);
         setIconPickerOpen(false);
         setCoverPickerOpen(false);
-        setOutlineOpen(false);
+        setPageMenuOpen(false);
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -217,7 +231,7 @@ export function PageEditor() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [insertMenu, iconPickerOpen, coverPickerOpen, outlineOpen]);
+  }, [insertMenu, iconPickerOpen, coverPickerOpen, pageMenuOpen]);
 
   const breadcrumbChain = useMemo(() => {
     if (!selectedId) return [];
@@ -251,15 +265,13 @@ export function PageEditor() {
     return list;
   }, [editor, editorTick, selectedId]);
 
-  const { wordCount, charCount, readingMinutes } = useMemo(() => {
-    const text = payload?.content.content.flatMap((node) => collectText(node)).join(" ") ?? "";
+  const { wordCount, isBlankDocument } = useMemo(() => {
+    const content = payload?.content.content ?? [];
+    const text = content.flatMap((node) => collectText(node)).join(" ");
     const normalized = text.trim();
     const words = normalized ? normalized.split(/\s+/).length : 0;
-    return {
-      wordCount: words,
-      charCount: normalized.length,
-      readingMinutes: Math.max(1, Math.ceil(words / 200))
-    };
+    const onlyEmptyParagraph = content.length <= 1 && content.every((n) => n.type === "paragraph" && (!n.content || n.content.length === 0));
+    return { wordCount: words, isBlankDocument: onlyEmptyParagraph };
   }, [payload]);
 
   function collectText(node: PagePayload["content"]["content"][number]): string[] {
@@ -302,17 +314,35 @@ export function PageEditor() {
     setToolbarLinkOpen(false);
   }
 
-  function copySelection() {
-    const selection = editor?.state.selection;
-    if (!selection || selection.empty) return;
-    void navigator.clipboard.writeText(selection.content().content.textBetween(0, selection.content().content.size, "\n"));
+  function addTag(event: FormEvent) {
+    event.preventDefault();
+    if (!payload) return;
+    const cleaned = tagDraft.trim().replace(/^#/, "");
+    if (cleaned && !payload.tags.includes(cleaned)) {
+      setPayload({ ...payload, tags: [...payload.tags, cleaned] });
+    }
+    setTagDraft("");
+    setAddingTag(false);
+  }
+
+  function removeTag(tag: string) {
+    if (!payload) return;
+    setPayload({ ...payload, tags: payload.tags.filter((item) => item !== tag) });
+  }
+
+  function toggleFullWidth() {
+    setFullWidth((prev) => {
+      const next = !prev;
+      localStorage.setItem("vault-tree.page-width", next ? "full" : "centered");
+      return next;
+    });
   }
 
   async function createFirstPage() {
     if (!dek || !userId) return;
-    const created = await createNode(dek, userId, null, defaultPayload("Welcome to Vault Tree"));
-    const p = defaultPayload("Welcome to Vault Tree");
-    upsertRow(created, p);
+    const initial = defaultPayload("Welcome to Vault Tree");
+    const created = await createNode(dek, userId, null, initial);
+    upsertRow(created, initial);
     useTreeStore.getState().setSelected(created.id);
   }
 
@@ -324,8 +354,8 @@ export function PageEditor() {
           <h1>{rows.length === 0 ? "Your encrypted workspace is ready" : "Select a page to start writing"}</h1>
           <p>
             {rows.length === 0
-              ? "Create your first page to organize docs, projects, .env secrets, and structured tables — all encrypted on your device."
-              : "Pick a page from the sidebar, press Ctrl/Cmd + K to jump anywhere, or create a new page."}
+              ? "Create your first page to store notes, docs, API credentials, .env secrets, and tables — all encrypted on your device."
+              : "Pick a page from the sidebar, press Ctrl/Cmd + K to search, or create a new page."}
           </p>
           <div className="empty-editor-actions">
             <button type="button" className="settings-primary" onClick={() => void createFirstPage()}>
@@ -342,19 +372,11 @@ export function PageEditor() {
   const inTable = editor.isActive("table");
 
   return (
-    <section className={`editor notes-editor font-${payload.font_style ?? "sans"}`}>
-      {payload.cover_color && (
-        <div className="page-cover-banner" style={{ background: payload.cover_color }}>
-          <div className="page-cover-actions">
-            <button type="button" onClick={() => setCoverPickerOpen((v) => !v)}>Change cover</button>
-            <button type="button" onClick={() => setPayload({ ...payload, cover_color: null })}>Remove</button>
-          </div>
-        </div>
-      )}
-
-      <div className="page-top-meta-bar">
+    <section className={`editor notes-editor ${fullWidth ? "is-full-width" : "is-centered"} font-${payload.font_style ?? "sans"}`}>
+      {/* Compact single-row Page Header Bar */}
+      <div className="page-bar">
         <nav className="breadcrumb" aria-label="Page path">
-          <span>Workspace</span>
+          <span className="breadcrumb-root">Workspace</span>
           {breadcrumbChain.map((item, idx) => (
             <span key={item.id} className="breadcrumb-segment">
               <span aria-hidden="true">/</span>
@@ -369,26 +391,165 @@ export function PageEditor() {
           ))}
         </nav>
 
-        <div className="page-header-quick-actions">
+        <div className="page-bar-actions">
           <button
             type="button"
-            className={`page-action-pill ${payload.favorite ? "active" : ""}`}
-            aria-pressed={Boolean(payload.favorite)}
-            title={payload.favorite ? "Remove from Favorites" : "Add to Favorites"}
-            onClick={() => setPayload({ ...payload, favorite: !payload.favorite })}
+            className={`save-pill ${saveState}`}
+            disabled={!savePending}
+            onClick={saveNow}
+            title={saveState === "error" ? "Click to retry saving" : "All edits encrypted and synced"}
           >
-            {payload.favorite ? "★ Starred" : "☆ Star"}
+            <i />
+            <span>{saveState === "saving" ? "Saving…" : saveState === "error" ? "Retry save" : `Saved · ${wordCount}w`}</span>
           </button>
 
-          <div className="popover-anchor" ref={coverPopoverRef}>
+          <button
+            type="button"
+            className={`vault-reveal-pill ${revealed ? "revealed" : ""}`}
+            aria-pressed={revealed}
+            title="Reveal or mask all secrets on this page (Ctrl/Cmd+Shift+R)"
+            onClick={() => setRevealed((value) => !value)}
+          >
+            {revealed ? "🔓 Visible" : "🔒 Masked"}
+          </button>
+
+          <button
+            type="button"
+            className={`page-icon-pill ${payload.favorite ? "active" : ""}`}
+            aria-pressed={Boolean(payload.favorite)}
+            aria-label={payload.favorite ? "Remove from Favorites" : "Add to Favorites"}
+            title={payload.favorite ? "Starred" : "Star page"}
+            onClick={() => setPayload({ ...payload, favorite: !payload.favorite })}
+          >
+            {payload.favorite ? "★" : "☆"}
+          </button>
+
+          <button
+            type="button"
+            className={`page-icon-pill ${showFormatBar ? "active" : ""}`}
+            aria-pressed={showFormatBar}
+            title="Toggle formatting bar"
+            onClick={() => setShowFormatBar((v) => !v)}
+          >
+            Aa
+          </button>
+
+          <div className="note-mode-tabs" role="tablist" aria-label="Editor mode">
             <button
               type="button"
-              className="page-action-pill"
-              aria-expanded={coverPickerOpen}
-              onClick={() => setCoverPickerOpen((v) => !v)}
+              role="tab"
+              aria-selected={mode === "write"}
+              className={mode === "write" ? "active" : ""}
+              onClick={() => setMode("write")}
             >
-              {payload.cover_color ? "Cover" : "＋ Cover"}
+              Write
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "preview"}
+              className={mode === "preview" ? "active" : ""}
+              onClick={() => setMode("preview")}
+            >
+              Read
+            </button>
+          </div>
+
+          <div className="popover-anchor" ref={pageMenuRef}>
+            <button
+              type="button"
+              className="page-icon-pill"
+              aria-label="Page options, templates, and export"
+              aria-expanded={pageMenuOpen}
+              onClick={() => setPageMenuOpen((v) => !v)}
+            >
+              ⋯
+            </button>
+            {pageMenuOpen && (
+              <div className="page-options-popover" role="dialog" aria-label="Page options">
+                <div className="page-options-section">
+                  <span className="page-options-label">Typography</span>
+                  <div className="page-options-segmented">
+                    {(["sans", "serif", "mono"] as const).map((font) => (
+                      <button
+                        key={font}
+                        type="button"
+                        className={(payload.font_style ?? "sans") === font ? "active" : ""}
+                        onClick={() => setPayload({ ...payload, font_style: font })}
+                      >
+                        {font === "sans" ? "Sans" : font === "serif" ? "Serif" : "Mono"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="page-options-section">
+                  <label className="page-options-switch">
+                    <span>Full width page</span>
+                    <input type="checkbox" checked={fullWidth} onChange={toggleFullWidth} />
+                  </label>
+                </div>
+
+                <div className="page-options-section">
+                  <span className="page-options-label">Outline ({headings.length})</span>
+                  {headings.length === 0 ? (
+                    <p className="page-options-muted">Add headings to navigate long pages.</p>
+                  ) : (
+                    <div className="outline-list">
+                      {headings.map((h, i) => (
+                        <button
+                          key={`${h.pos}-${i}`}
+                          type="button"
+                          className={`outline-item level-${h.level}`}
+                          onClick={() => {
+                            editor.chain().focus().setTextSelection(h.pos + 1).run();
+                            const dom = editor.view.nodeDOM(h.pos);
+                            if (dom instanceof HTMLElement) dom.scrollIntoView({ behavior: "smooth", block: "center" });
+                            setPageMenuOpen(false);
+                          }}
+                        >
+                          {h.text}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="page-options-actions">
+                  <TemplatesMenu />
+                  <ExportImport />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Full-bleed Notion Cover Banner */}
+      {payload.cover_color && (
+        <div className="page-cover-banner" style={{ background: payload.cover_color }}>
+          <div className="page-cover-actions">
+            <button type="button" onClick={() => setCoverPickerOpen((v) => !v)}>Change cover</button>
+            <button type="button" onClick={() => setPayload({ ...payload, cover_color: null })}>Remove</button>
+          </div>
+        </div>
+      )}
+
+      {/* Calm Document Container */}
+      <div className="page-sheet">
+        {/* Subtle Notion hover-style page properties */}
+        <div className="page-hover-strip">
+          {!payload.icon && (
+            <button type="button" className="ghost-chip" onClick={() => setIconPickerOpen(true)}>
+              ☺ Add icon
+            </button>
+          )}
+          <div className="popover-anchor" ref={coverPopoverRef}>
+            {!payload.cover_color && (
+              <button type="button" className="ghost-chip" onClick={() => setCoverPickerOpen((v) => !v)}>
+                ◫ Add cover
+              </button>
+            )}
             {coverPickerOpen && (
               <div className="cover-picker-popover" role="dialog" aria-label="Choose page cover">
                 <div className="cover-swatch-grid">
@@ -422,186 +583,115 @@ export function PageEditor() {
               </div>
             )}
           </div>
-
-          <div className="popover-anchor" ref={outlinePopoverRef}>
-            <button
-              type="button"
-              className="page-action-pill"
-              aria-expanded={outlineOpen}
-              onClick={() => setOutlineOpen((v) => !v)}
-            >
-              Outline ({headings.length})
+          {!addingTag && (
+            <button type="button" className="ghost-chip" onClick={() => setAddingTag(true)}>
+              # Add tag
             </button>
-            {outlineOpen && (
-              <div className="outline-popover" role="region" aria-label="Document outline">
-                <strong>Table of contents</strong>
-                {headings.length === 0 ? (
-                  <p>Add H1, H2, or H3 headings to build a live outline.</p>
-                ) : (
-                  <div className="outline-list">
-                    {headings.map((h, i) => (
-                      <button
-                        key={`${h.pos}-${i}`}
-                        type="button"
-                        className={`outline-item level-${h.level}`}
-                        onClick={() => {
-                          editor.chain().focus().setTextSelection(h.pos + 1).run();
-                          const dom = editor.view.nodeDOM(h.pos);
-                          if (dom instanceof HTMLElement) dom.scrollIntoView({ behavior: "smooth", block: "center" });
-                          setOutlineOpen(false);
-                        }}
-                      >
-                        {h.text}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="page-title-row">
-        <div className="popover-anchor" ref={iconPopoverRef}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Choose page icon"
-            aria-expanded={iconPickerOpen}
-            onClick={() => setIconPickerOpen((v) => !v)}
-          >
-            {payload.icon ?? "＋"}
-          </button>
-          {iconPickerOpen && (
-            <div className="icon-picker-popover" role="dialog" aria-label="Page icon picker">
-              <div className="icon-picker-grid">
-                {ICON_CHOICES.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      setPayload({ ...payload, icon: emoji });
-                      setIconPickerOpen(false);
-                    }}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-              <div className="icon-picker-footer">
-                <input
-                  type="text"
-                  maxLength={8}
-                  placeholder="Custom emoji…"
-                  aria-label="Custom icon"
-                  value={payload.icon ?? ""}
-                  onChange={(event) => setPayload({ ...payload, icon: event.target.value || null })}
-                />
-                {payload.icon && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPayload({ ...payload, icon: null });
-                      setIconPickerOpen(false);
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
           )}
         </div>
 
-        <textarea
-          ref={titleRef}
-          rows={1}
-          aria-label="Page title"
-          className="page-title"
-          placeholder="Untitled"
-          value={payload.title}
-          onChange={(event) => setPayload({ ...payload, title: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              editor.commands.focus("start");
-            }
-          }}
-        />
-
-        <div className="page-title-controls">
-          <button
-            type="button"
-            className={`reveal-all ${revealed ? "active" : ""}`}
-            aria-pressed={revealed}
-            title="Toggle secret reveal (Ctrl/Cmd+Shift+R)"
-            onClick={() => setRevealed((value) => !value)}
-          >
-            {revealed ? "Mask secrets" : "Reveal secrets"}
-          </button>
-          <TemplatesMenu />
-          <ExportImport />
-        </div>
-      </div>
-
-      <div className="note-meta-fields">
-        <label className="note-meta-field">
-          <span>SUBJECT / TAGS</span>
-          <input
-            value={payload.tags.join(", ")}
-            onChange={(event) =>
-              setPayload({
-                ...payload,
-                tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean)
-              })
-            }
-            placeholder="Add tags separated by commas (e.g. prod, auth, aws)"
-          />
-        </label>
-        <label className="note-meta-field font-select">
-          <span>FONT STYLE</span>
-          <select
-            value={payload.font_style ?? "sans"}
-            onChange={(event) => setPayload({ ...payload, font_style: event.target.value as "sans" | "serif" | "mono" })}
-          >
-            <option value="sans">Default Sans-Serif</option>
-            <option value="serif">Editorial Serif</option>
-            <option value="mono">Reading Mono</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="note-workspace">
-        <div className="note-toolbar-row">
-          <div className="note-toolbar-top">
-            <div className="note-mode-tabs" role="tablist" aria-label="Editor mode">
+        <div className="page-title-row">
+          {(payload.icon || iconPickerOpen) && (
+            <div className="popover-anchor" ref={iconPopoverRef}>
               <button
                 type="button"
-                role="tab"
-                aria-selected={mode === "write"}
-                className={mode === "write" ? "active" : ""}
-                onClick={() => setMode("write")}
+                className="icon-button"
+                aria-label="Choose page icon"
+                aria-expanded={iconPickerOpen}
+                onClick={() => setIconPickerOpen((v) => !v)}
               >
-                Write
+                {payload.icon ?? "📄"}
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "preview"}
-                className={mode === "preview" ? "active" : ""}
-                onClick={() => setMode("preview")}
-              >
-                Read
-              </button>
+              {iconPickerOpen && (
+                <div className="icon-picker-popover" role="dialog" aria-label="Page icon picker">
+                  <div className="icon-picker-grid">
+                    {ICON_CHOICES.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          setPayload({ ...payload, icon: emoji });
+                          setIconPickerOpen(false);
+                        }}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="icon-picker-footer">
+                    <input
+                      type="text"
+                      maxLength={8}
+                      placeholder="Custom emoji…"
+                      aria-label="Custom icon"
+                      value={payload.icon ?? ""}
+                      onChange={(event) => setPayload({ ...payload, icon: event.target.value || null })}
+                    />
+                    {payload.icon && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayload({ ...payload, icon: null });
+                          setIconPickerOpen(false);
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-            <span className="note-toolbar-hint">
-              Type <kbd>/</kbd> for blocks · Select text to format · <kbd>Ctrl+Shift+S</kbd> marks secret
-            </span>
-          </div>
+          )}
 
-          {mode === "write" && (
-            <div className="note-toolbar" role="toolbar" aria-label="Formatting and block tools">
+          <textarea
+            ref={titleRef}
+            rows={1}
+            aria-label="Page title"
+            className="page-title"
+            placeholder="Untitled"
+            value={payload.title}
+            onChange={(event) => setPayload({ ...payload, title: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                editor.commands.focus("start");
+              }
+            }}
+          />
+        </div>
+
+        {(payload.tags.length > 0 || addingTag) && (
+          <div className="inline-tags-row">
+            {payload.tags.map((tag) => (
+              <span key={tag} className="inline-tag-chip">
+                #{tag}
+                <button type="button" aria-label={`Remove tag ${tag}`} onClick={() => removeTag(tag)}>×</button>
+              </span>
+            ))}
+            {addingTag && (
+              <form onSubmit={addTag} className="inline-tag-form">
+                <input
+                  type="text"
+                  value={tagDraft}
+                  onChange={(event) => setTagDraft(event.target.value)}
+                  onBlur={() => {
+                    if (!tagDraft.trim()) setAddingTag(false);
+                  }}
+                  placeholder="Tag name…"
+                  aria-label="New tag name"
+                  autoFocus
+                />
+                <button type="submit">Add</button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Single-row collapsible formatting strip (horizontally scrollable on mobile) */}
+        {mode === "write" && showFormatBar && (
+          <div className="notion-format-strip">
+            <div className="note-toolbar" role="toolbar" aria-label="Formatting tools">
               <button
                 type="button"
                 className={editor.isActive("heading", { level: 1 }) ? "active" : ""}
@@ -677,12 +767,12 @@ export function PageEditor() {
               </button>
               <button
                 type="button"
-                className={`toolbar-highlight ${editor.isActive("highlight") ? "active" : ""}`}
+                className={editor.isActive("highlight") ? "active" : ""}
                 title="Highlight (Ctrl/Cmd+Shift+H)"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor.chain().focus().toggleMark("highlight").run()}
               >
-                Highlight
+                <mark className="bubble-hl-preview">H</mark>
               </button>
               <span className="toolbar-separator" />
               <button
@@ -701,7 +791,7 @@ export function PageEditor() {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor.chain().focus().toggleOrderedList().run()}
               >
-                1. List
+                1.
               </button>
               <button
                 type="button"
@@ -724,7 +814,7 @@ export function PageEditor() {
                     setToolbarLinkOpen((v) => !v);
                   }}
                 >
-                  Link
+                  🔗
                 </button>
                 {toolbarLinkOpen && (
                   <form className="toolbar-link-popover" onSubmit={submitToolbarLink}>
@@ -733,7 +823,7 @@ export function PageEditor() {
                       placeholder="https://..."
                       aria-label="Link URL"
                       value={toolbarLinkUrl}
-                      onChange={(e) => setToolbarLinkUrl(e.target.value)}
+                      onChange={(event) => setToolbarLinkUrl(event.target.value)}
                       autoFocus
                     />
                     <button type="submit">Apply</button>
@@ -750,32 +840,24 @@ export function PageEditor() {
               >
                 🔒 Secret
               </button>
-              <button
-                type="button"
-                title="Copy selected text"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={copySelection}
-              >
-                Copy
-              </button>
               <span className="toolbar-separator" />
               <button
                 type="button"
-                title="Undo (Ctrl/Cmd+Z)"
+                title="Undo"
                 disabled={!editor.can().undo()}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor.chain().focus().undo().run()}
               >
-                ↶ Undo
+                ↶
               </button>
               <button
                 type="button"
-                title="Redo (Ctrl/Cmd+Shift+Z)"
+                title="Redo"
                 disabled={!editor.can().redo()}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor.chain().focus().redo().run()}
               >
-                ↷ Redo
+                ↷
               </button>
               <div className="popover-anchor" ref={insertPopoverRef}>
                 <button
@@ -785,7 +867,7 @@ export function PageEditor() {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setInsertMenu((value) => !value)}
                 >
-                  ＋ Insert
+                  ＋ Block
                 </button>
                 {insertMenu && (
                   <div className="block-insert-menu" role="menu" aria-label="Insert block">
@@ -804,39 +886,40 @@ export function PageEditor() {
                 )}
               </div>
             </div>
-          )}
 
-          {mode === "write" && inTable && (
-            <div className="table-context-bar" role="toolbar" aria-label="Table controls">
-              <span>Table:</span>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}>
-                + Row ↑
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}>
-                + Row ↓
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}>
-                - Row
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}>
-                + Col ←
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}>
-                + Col →
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}>
-                - Col
-              </button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().toggleHeaderRow().run()}>
-                Header row
-              </button>
-              <button type="button" className="danger" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()}>
-                Delete table
-              </button>
-            </div>
-          )}
-        </div>
+            {inTable && (
+              <div className="table-context-bar" role="toolbar" aria-label="Table controls">
+                <span>Table:</span>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}>
+                  + Row ↑
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}>
+                  + Row ↓
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}>
+                  - Row
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}>
+                  + Col ←
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}>
+                  + Col →
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}>
+                  - Col
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().toggleHeaderRow().run()}>
+                  Header
+                </button>
+                <button type="button" className="danger" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()}>
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
+        {/* Seamless Notion Canvas */}
         <div
           className={`note-canvas mode-${mode}`}
           onClick={(event) => {
@@ -853,41 +936,31 @@ export function PageEditor() {
           <SlashMenu editor={editor} state={slashState} onClose={() => setSlashState(EMPTY_SLASH)} />
         </div>
 
-        <div className="note-editor-footer">
-          <div className="note-footer-left">
-            <span>
-              {wordCount} {wordCount === 1 ? "word" : "words"} · {charCount} chars · {readingMinutes} min read
-            </span>
+        {/* High-trust Vault quick-insert strip when starting a blank page */}
+        {mode === "write" && isBlankDocument && (
+          <div className="vault-starter-strip">
+            <div className="vault-starter-assurance">
+              <span aria-hidden="true">🛡</span>
+              <span>
+                End-to-end encrypted in your browser with AES-256-GCM before syncing. Type <kbd>/</kbd> anywhere or start with:
+              </span>
+            </div>
+            <div className="vault-starter-chips">
+              {STARTER_CHIPS.map((chip) => (
+                <button key={chip.kind} type="button" onClick={() => insert(chip.kind)}>
+                  <span aria-hidden="true">{chip.icon}</span> {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="note-save-controls">
-            <span className={`save-status ${saveState}`} role="status">
-              <i />
-              {saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed" : "All changes saved"}
-            </span>
-            <button type="button" className="save-now-button" disabled={!savePending} onClick={saveNow}>
-              {saveState === "error" ? "Retry save" : "Save now"}
-            </button>
-          </div>
-        </div>
-      </div>
+        )}
 
-      <div className="block-insert-wrap">
-        <button
-          type="button"
-          className="block-insert-button"
-          onClick={() => {
-            editor.chain().focus("end").insertContent({ type: "paragraph", content: [{ type: "text", text: "/" }] }).run();
-          }}
-        >
-          ＋ Insert block
-        </button>
-        <span>
-          Markdown shortcuts: <kbd>#</kbd> heading, <kbd>[]</kbd> todo, <kbd>&gt;&gt;</kbd> toggle, <kbd>!&gt;</kbd> callout, <kbd>```</kbd> code, <kbd>Ctrl+S</kbd> save
-        </span>
+        <details className="page-connections-details">
+          <summary>Connections, tags &amp; environment diff</summary>
+          <EnvDiff />
+          <TagsBacklinks />
+        </details>
       </div>
-
-      <EnvDiff />
-      <TagsBacklinks />
     </section>
   );
 }

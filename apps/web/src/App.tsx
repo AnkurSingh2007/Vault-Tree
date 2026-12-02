@@ -251,6 +251,16 @@ export default function App() {
               Offline
             </span>
           )}
+          <button
+            type="button"
+            className="quick-command"
+            aria-label="Search vault (Ctrl or Cmd + K)"
+            onClick={() => setPalette(true)}
+          >
+            <span aria-hidden="true">⌕</span>
+            <span className="quick-command-label">Search</span>
+            <kbd>⌘K</kbd>
+          </button>
           <ThemeSwitcher />
           <PwaInstallButton />
           <button
@@ -261,15 +271,9 @@ export default function App() {
           >
             {settingsOpen ? "Workspace" : "Settings"}
           </button>
-          <button
-            type="button"
-            className="quick-command"
-            aria-label="Quick find (Ctrl or Cmd + K)"
-            onClick={() => setPalette(true)}
-          >
-            <span>Search</span><kbd>⌘ K</kbd>
-          </button>
-          <span className="security-status"><span /> Encrypted</span>
+          <span className="security-status" title="Zero-knowledge AES-256-GCM encryption">
+            <span /> E2EE
+          </span>
         </div>
       </header>
 
