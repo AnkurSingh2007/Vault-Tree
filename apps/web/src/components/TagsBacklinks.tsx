@@ -15,10 +15,19 @@ export function TagsBacklinks() {
     : [];
 
   const backlinks = tree.selectedId
-    ? tree.rows.filter((row) => tree.payloads.get(row.id)?.blocks.some((block) =>
-        block.type === "page_link" &&
-        (block.data as { pageId?: string } | null)?.pageId === tree.selectedId
-      ))
+    ? tree.rows.filter((row) => tree.payloads.get(row.id)?.blocks.some((block) => {
+        const data = block.data as {
+          pageId?: string;
+          columns?: Array<{ id: string; type?: string }>;
+          rows?: Array<{ cells?: Record<string, string> }>;
+        } | null;
+        if (block.type === "page_link") return data?.pageId === tree.selectedId;
+        if (block.type !== "table" || !data?.columns || !data.rows) return false;
+        const relationColumns = data.columns.filter((column) => column.type === "page");
+        return data.rows.some((tableRow) =>
+          relationColumns.some((column) => tableRow.cells?.[column.id] === tree.selectedId)
+        );
+      }))
     : [];
 
   return (

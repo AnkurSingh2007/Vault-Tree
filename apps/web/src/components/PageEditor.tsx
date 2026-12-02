@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PagePayload, PageBlock } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
-import { updateNode } from "../lib/nodes";
+import { createNode, defaultPayload, updateNode } from "../lib/nodes";
 import { blockRegistry, createBlock, type BlockType } from "../blocks/registry";
 import { TemplatesMenu } from "./TemplatesMenu";
 import { TagsBacklinks } from "./TagsBacklinks";
@@ -25,6 +25,7 @@ export function PageEditor() {
   const payload = useTreeStore((state) => selectedId ? state.payloads.get(selectedId) : undefined);
   const row = useTreeStore((state) => selectedId ? state.rows.find((item) => item.id === selectedId) : undefined);
   const dek = useVaultStore((state) => state.dek);
+  const userId = useVaultStore((state) => state.userId);
   const upsertRow = useTreeStore((state) => state.upsertRow);
   const allRows = useTreeStore((state) => state.rows);
   const allPayloads = useTreeStore((state) => state.payloads);
@@ -34,6 +35,7 @@ export function PageEditor() {
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [mode, setMode] = useState<EditorMode>("write");
   const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
+  const [tableError, setTableError] = useState("");
   const revealTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef(false);
@@ -125,6 +127,13 @@ export function PageEditor() {
       return <List className="preview-list">{items.map((item, index) => <li key={index}>{item}</li>)}</List>;
     }
     if (block.type === "math") return <div className="preview-math">{typeof data.expression === "string" ? data.expression || "Enter a formula…" : ""}</div>;
+    if (block.type === "page_link") {
+      const pageId = typeof data.pageId === "string" ? data.pageId : "";
+      const linkedPage = allRows.find((item) => item.id === pageId);
+      return linkedPage
+        ? <button className="page-relation-link" onClick={() => useTreeStore.getState().setSelected(linkedPage.id)}>{allPayloads.get(linkedPage.id)?.title ?? "Open linked page"} <span>↗</span></button>
+        : <span className="preview-placeholder">No page linked</span>;
+    }
     if (block.type === "field" || block.type === "url" || block.type === "email" || block.type === "date") {
       const secret = block.type === "field" && Boolean(data.secret) && !revealed;
       const value = typeof data.value === "string" ? data.value : "";
@@ -134,9 +143,16 @@ export function PageEditor() {
       return <pre className="preview-code"><code>{typeof data.code === "string" ? data.code : ""}</code></pre>;
     }
     if (block.type === "table") {
-      const columns = Array.isArray(data.columns) ? data.columns as Array<{ id: string; name: string; secret?: boolean }> : [];
+      const columns = Array.isArray(data.columns) ? data.columns as Array<{ id: string; name: string; secret?: boolean; type?: string }> : [];
       const rows = Array.isArray(data.rows) ? data.rows as Array<{ cells?: Record<string, string> }> : [];
-      return <div className="notion-table-wrap"><table className="notion-table"><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.map((tableRow, index) => <tr key={index}>{columns.map((column) => <td key={column.id}>{column.secret && !revealed && tableRow.cells?.[column.id] ? "••••••••" : tableRow.cells?.[column.id] ?? ""}</td>)}</tr>)}</tbody></table></div>;
+      return <div className="notion-table-wrap"><table className="notion-table"><thead><tr>{columns.map((column) => <th key={column.id}>{column.name}</th>)}</tr></thead><tbody>{rows.map((tableRow, index) => <tr key={index}>{columns.map((column) => {
+        const value = tableRow.cells?.[column.id] ?? "";
+        if (column.type === "page") {
+          const linked = allRows.find((item) => item.id === value);
+          return <td key={column.id}>{linked ? <button className="page-relation-link" onClick={() => useTreeStore.getState().setSelected(linked.id)}>{allPayloads.get(linked.id)?.title ?? "Open linked page"} ↗</button> : ""}</td>;
+        }
+        return <td key={column.id}>{(column.secret || column.type === "secret") && !revealed && value ? "••••••••" : value}</td>;
+      })}</tr>)}</tbody></table></div>;
     }
     if (block.type === "kv_table" || block.type === "env_block") {
       const rows = Array.isArray(data.rows) ? data.rows as Array<{ key?: string; value?: string; secret?: boolean }> : [];
@@ -205,6 +221,65 @@ export function PageEditor() {
       columns,
       rows: [...(data.rows ?? []), { id: crypto.randomUUID(), cells: {} }]
     });
+  }
+
+  function makeBlock(type: BlockType, data: Record<string, unknown>): PageBlock {
+    const block = createBlock(type);
+    return { ...block, data: { ...(block.data as Record<string, unknown>), ...data } };
+  }
+
+  async function createDetailPage(
+    block: PageBlock,
+    rowIndex: number,
+    columns: Array<{ id: string; name: string; secret?: boolean; type?: string }>,
+    rows: Array<{ id?: string; cells?: Record<string, string> }>
+  ) {
+    if (!dek || !userId || !selectedId) return;
+    setTableError("");
+    const tableRow = rows[rowIndex];
+    if (!tableRow) return;
+    const valueFor = (column: { id: string; name: string; type?: string }) => tableRow.cells?.[column.id]?.trim() ?? "";
+    const platform = columns.find((column) => column.type === "platform" || /platform|service|provider/i.test(column.name));
+    const email = columns.find((column) => column.type === "email" || /email/i.test(column.name));
+    const platformName = platform ? valueFor(platform) : "";
+    const emailAddress = email ? valueFor(email) : "";
+    const title = [platformName, emailAddress].filter(Boolean).join(" · ") || "Linked details";
+    try {
+      const pagePayload = defaultPayload(title);
+      const serviceKey = platformName.toLowerCase();
+      const serviceUrl = serviceKey.includes("github") ? "https://github.com"
+        : serviceKey.includes("supabase") ? "https://supabase.com/dashboard"
+          : serviceKey === "aws" || serviceKey.includes("amazon") ? "https://console.aws.amazon.com"
+            : serviceKey.includes("vercel") ? "https://vercel.com/dashboard"
+              : "";
+      const accountLabel = serviceKey.includes("github") ? "Username"
+        : serviceKey.includes("supabase") ? "Project reference"
+          : serviceKey === "aws" || serviceKey.includes("amazon") ? "Account ID"
+            : serviceKey.includes("vercel") ? "Team / workspace"
+              : "Username / account ID";
+      const credentialLabel = serviceKey.includes("github") ? "Personal access token"
+        : serviceKey.includes("supabase") ? "Project API key"
+          : serviceKey === "aws" || serviceKey.includes("amazon") ? "Secret access key"
+            : serviceKey.includes("vercel") ? "Access token"
+              : "Password / API key";
+      pagePayload.blocks = [
+        ...(serviceUrl ? [makeBlock("url", { label: "Service URL", value: serviceUrl })] : []),
+        makeBlock("email", { label: "Account email", value: emailAddress }),
+        makeBlock("field", { label: accountLabel, value: "", secret: false }),
+        makeBlock("field", { label: credentialLabel, value: "", secret: true }),
+        makeBlock("text", { text: "" })
+      ];
+      const newRow = await createNode(dek, userId, selectedId, pagePayload);
+      useTreeStore.getState().upsertRow(newRow, pagePayload);
+      const pageColumn = columns.find((column) => column.type === "page");
+      if (!pageColumn) return;
+      const nextRows = rows.map((row, index) => index === rowIndex
+        ? { ...row, id: row.id ?? crypto.randomUUID(), cells: { ...row.cells, [pageColumn.id]: newRow.id } }
+        : row);
+      updateBlock(block.id, { ...(block.data as Record<string, unknown>), columns, rows: nextRows });
+    } catch {
+      setTableError("Could not create the linked page. Try again.");
+    }
   }
 
   function reorderBlock(sourceId: string, targetId: string) {
@@ -334,6 +409,7 @@ export function PageEditor() {
     }
     if (block.type === "page_link") {
       const linkedId = typeof data.pageId === "string" ? data.pageId : "";
+      const linkedPage = allRows.find((item) => item.id === linkedId);
       return (
         <div className="field-row">
           <span className="field-label">Linked page</span>
@@ -341,12 +417,13 @@ export function PageEditor() {
             <option value="">Choose a page…</option>
             {allRows.filter((item) => item.id !== selectedId).map((item) => <option key={item.id} value={item.id}>{allPayloads.get(item.id)?.title ?? "Untitled"}</option>)}
           </select>
+          {linkedPage && <button className="page-relation-link" onClick={() => useTreeStore.getState().setSelected(linkedPage.id)}>Open page ↗</button>}
         </div>
       );
     }
     if (block.type === "table") {
       const columns = Array.isArray(data.columns)
-        ? data.columns as Array<{ id: string; name: string; secret?: boolean }>
+        ? data.columns as Array<{ id: string; name: string; secret?: boolean; type?: string; options?: string[] }>
         : [];
       const rows = Array.isArray(data.rows)
         ? data.rows as Array<{ id?: string; cells?: Record<string, string> }>
@@ -355,8 +432,23 @@ export function PageEditor() {
         ...data,
         columns: [...columns, { id: crypto.randomUUID(), name: `Property ${columns.length + 1}`, secret: false }]
       });
+      const updateCell = (rowIndex: number, columnId: string, value: string) => updateBlock(block.id, {
+        ...data,
+        columns,
+        rows: rows.map((item, index) => index === rowIndex
+          ? { ...item, id: item.id ?? crypto.randomUUID(), cells: { ...item.cells, [columnId]: value } }
+          : item)
+      });
+      const typeLabels: Record<string, string> = {
+        text: "Text",
+        email: "Email",
+        platform: "Platform",
+        secret: "Secret",
+        page: "Page relation"
+      };
       return (
         <div className="notion-table-wrap">
+          {tableError && <div className="table-action-error" role="alert">{tableError}</div>}
           <table className="notion-table">
             <thead><tr>
               {columns.map((column) => (
@@ -365,9 +457,32 @@ export function PageEditor() {
                     ...data,
                     columns: columns.map((item) => item.id === column.id ? { ...item, name: event.target.value } : item)
                   })} />
-                  <button className={`column-secret ${column.secret ? "is-secret" : ""}`} title={column.secret ? "Show column values" : "Mask column values"} onClick={() => updateBlock(block.id, {
+                  <select
+                    className="column-type"
+                    aria-label={`${column.name} property type`}
+                    value={column.type ?? (column.secret ? "secret" : "text")}
+                    onChange={(event) => updateBlock(block.id, {
+                      ...data,
+                      columns: columns.map((item) => item.id === column.id
+                        ? { ...item, type: event.target.value, secret: event.target.value === "secret" }
+                        : item)
+                    })}
+                  >
+                    {Object.entries(typeLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+                  </select>
+                  {(column.type ?? "text") === "platform" && <button className="column-options" title="Edit platform options" onClick={() => {
+                    const current = column.options?.length ? column.options : ["GitHub", "Supabase", "AWS", "Vercel", "Other"];
+                    const options = window.prompt("Platform options, separated by commas:", current.join(", "));
+                    if (options === null) return;
+                    const nextOptions = options.split(",").map((item) => item.trim()).filter(Boolean);
+                    updateBlock(block.id, {
+                      ...data,
+                      columns: columns.map((item) => item.id === column.id ? { ...item, options: nextOptions } : item)
+                    });
+                  }}>Options</button>}
+                  <button className={`column-secret ${column.secret || column.type === "secret" ? "is-secret" : ""}`} title={column.secret || column.type === "secret" ? "Show column values" : "Mask column values"} onClick={() => updateBlock(block.id, {
                     ...data,
-                    columns: columns.map((item) => item.id === column.id ? { ...item, secret: !item.secret } : item)
+                    columns: columns.map((item) => item.id === column.id ? { ...item, secret: !item.secret, type: item.type === "secret" ? "text" : item.type } : item)
                   })}>◆</button>
                 </th>
               ))}
@@ -378,17 +493,34 @@ export function PageEditor() {
                 <tr key={tableRow.id ?? rowIndex}>
                   {columns.map((column) => {
                     const value = tableRow.cells?.[column.id] ?? "";
+                    const cellIsSecret = (column.secret || column.type === "secret") && !revealed;
+                    const rowHasIdentity = columns.some((item) =>
+                      (item.type === "platform" || item.type === "email" || /platform|service|provider|email/i.test(item.name)) &&
+                      Boolean(tableRow.cells?.[item.id]?.trim())
+                    );
+                    if (column.type === "page") {
+                      const linkedPage = allRows.find((item) => item.id === value);
+                      const linkedTitle = linkedPage ? allPayloads.get(linkedPage.id)?.title ?? "Open linked page" : "";
+                      return <td key={column.id}>
+                        <div className="page-relation-cell">
+                          {linkedPage && <button className="page-relation-link" onClick={() => useTreeStore.getState().setSelected(linkedPage.id)}>{linkedTitle} <span>↗</span></button>}
+                          <select aria-label={`Linked page for row ${rowIndex + 1}`} value={linkedPage ? value : ""} onChange={(event) => updateCell(rowIndex, column.id, event.target.value)}>
+                            <option value="">Link a page…</option>
+                            {allRows.filter((item) => item.id !== selectedId).map((item) => <option key={item.id} value={item.id}>{allPayloads.get(item.id)?.title ?? "Untitled"}</option>)}
+                          </select>
+                          {!value && rowHasIdentity && <button className="create-row-page" onClick={() => void createDetailPage(block, rowIndex, columns, rows)}>＋ Create detail page</button>}
+                        </div>
+                      </td>;
+                    }
+                    if (column.type === "platform") {
+                      const options = column.options?.length ? column.options : ["GitHub", "Supabase", "AWS", "Vercel", "Other"];
+                      return <td key={column.id}><select className="table-cell-select" aria-label={`${column.name}, row ${rowIndex + 1}`} value={value} onChange={(event) => updateCell(rowIndex, column.id, event.target.value)}><option value="">Choose…</option>{value && !options.includes(value) && <option value={value}>{value}</option>}{options.map((option) => <option key={option} value={option}>{option}</option>)}</select></td>;
+                    }
                     return <td key={column.id}><input
-                      type={column.secret && !revealed ? "password" : "text"}
+                      type={cellIsSecret ? "password" : column.type === "email" ? "email" : "text"}
                       value={value}
                       aria-label={`${column.name}, row ${rowIndex + 1}`}
-                      onChange={(event) => updateBlock(block.id, {
-                        ...data,
-                        columns,
-                        rows: rows.map((item, index) => index === rowIndex
-                          ? { ...item, id: item.id ?? crypto.randomUUID(), cells: { ...item.cells, [column.id]: event.target.value } }
-                          : item)
-                      })}
+                      onChange={(event) => updateCell(rowIndex, column.id, event.target.value)}
                     /></td>;
                   })}
                   <td className="table-actions"><button aria-label="Delete row" onClick={() => updateBlock(block.id, { ...data, columns, rows: rows.filter((_, index) => index !== rowIndex) })}>×</button></td>

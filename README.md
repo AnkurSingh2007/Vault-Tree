@@ -69,3 +69,7 @@ Supabase can observe row IDs, user IDs, `parent_id`, node count, ciphertext size
 ## Import/export
 
 Encrypted page exports use the Vault Tree envelope and retain the existing row format. Plaintext export requires re-entering the secret key and a confirmation warning.
+
+## Tables and linked detail pages
+
+Table columns can be configured as text, email, platform, secret, or page relation. Platform cells start with common services (GitHub, Supabase, AWS, and Vercel); their option list can be customized. A page-relation column can point to an existing page or create a child detail page from the row's platform and email. Creation is explicit to avoid making empty pages while a row is being filled. The new page starts with service URL/account fields where available, and secret values remain masked by default. Page references and table values are part of the encrypted page payload.
