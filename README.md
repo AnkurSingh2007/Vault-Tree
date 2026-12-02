@@ -12,7 +12,7 @@ supabase/migrations/      Postgres schema, RLS, and updated_at trigger
 
 ## Setup
 
-1. Create a Supabase project and run `supabase/migrations/202512020001_initial.sql`.
+1. Create a Supabase project and run the SQL migrations in `supabase/migrations/` in filename order.
 2. Copy `.env.example` to `apps/web/.env.local` and set:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`

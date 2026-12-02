@@ -57,3 +57,6 @@ drop policy if exists "vault_meta_update_own" on public.vault_meta;
 create policy "vault_meta_update_own" on public.vault_meta for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 drop policy if exists "vault_meta_delete_own" on public.vault_meta;
 create policy "vault_meta_delete_own" on public.vault_meta for delete using (user_id = auth.uid());
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.nodes, public.vault_meta to authenticated;
