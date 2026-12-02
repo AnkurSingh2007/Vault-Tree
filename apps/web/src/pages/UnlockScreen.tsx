@@ -13,6 +13,7 @@ import { supabase } from "../lib/supabase";
 import { clearSecret, rememberSecret } from "../lib/sessionSecret";
 import { createVaultMeta, getVaultMeta } from "../lib/vaultMeta";
 import { useVaultStore } from "../store/vault";
+import { AuthFrame } from "../components/AuthFrame";
 
 interface Props {
   userId: string;
@@ -77,41 +78,44 @@ export function UnlockScreen({ userId, hasMeta }: Props) {
 
   if (!hasMeta) {
     return (
-      <main className="auth-shell">
-        <section className="auth-card wide">
-          <h1>Create your vault</h1>
+      <AuthFrame>
+        <div className="auth-heading">
+          <span className="auth-eyebrow">ONE-TIME SETUP</span>
+          <h2>Create your vault</h2>
+          <p>Choose the secret key that encrypts your private data.</p>
+        </div>
           <p className="warning">There is no recovery. Losing this secret key makes your data unrecoverable.</p>
-          <form className="auth-form" onSubmit={createVault}>
-            <label>Secret key</label>
-            <input type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required />
-            <label>Repeat secret key</label>
-            <input type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
+          <form className="auth-form auth-form-modern" onSubmit={createVault}>
+            <label htmlFor="vault-key">Vault secret key</label>
+            <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-key" type="password" autoComplete="new-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required /></div>
+            <label htmlFor="vault-key-confirm">Confirm vault secret key</label>
+            <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-key-confirm" type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></div>
             <label className="check">
               <input type="checkbox" checked={confirmedLoss} onChange={(event) => setConfirmedLoss(event.target.checked)} />
               I understand a lost secret key cannot recover this vault
             </label>
             {error && <div className="error">{error}</div>}
-            <button className="primary" type="submit" disabled={busy}>Create encrypted vault</button>
-            <button className="link-button" type="button" onClick={signOut}>Sign out</button>
+            <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Creating…" : "Create encrypted vault"} {!busy && <span>→</span>}</button>
+            <button className="link-button" type="button" onClick={signOut}>Sign out of account</button>
           </form>
-        </section>
-      </main>
+      </AuthFrame>
     );
   }
 
   return (
-    <main className="auth-shell">
-      <section className="auth-card">
-        <div className="brand-mark">VT</div>
-        <h1>Unlock vault</h1>
-        <form className="auth-form" onSubmit={unlock}>
-          <label>Secret key</label>
-          <input type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required autoFocus />
+    <AuthFrame>
+        <div className="auth-heading">
+          <span className="auth-eyebrow">SECOND LAYER OF SECURITY</span>
+          <h2>Unlock your vault</h2>
+          <p>Enter your separate vault secret key to decrypt your pages.</p>
+        </div>
+        <form className="auth-form auth-form-modern" onSubmit={unlock}>
+          <label htmlFor="vault-secret">Vault secret key</label>
+          <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="vault-secret" type="password" autoComplete="current-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} required autoFocus /></div>
           {error && <div className="error">{error}</div>}
-          <button className="primary" type="submit" disabled={busy}>Unlock</button>
-          <button className="link-button" type="button" onClick={signOut}>Sign out</button>
+          <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock vault"} {!busy && <span>→</span>}</button>
+          <button className="link-button" type="button" onClick={signOut}>Sign out of account</button>
         </form>
-      </section>
-    </main>
+    </AuthFrame>
   );
 }

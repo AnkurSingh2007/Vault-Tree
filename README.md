@@ -16,7 +16,8 @@ supabase/migrations/      Postgres schema, RLS, and updated_at trigger
 2. Copy `.env.example` to `apps/web/.env.local` and set:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-3. Install and run:
+3. In Supabase **Authentication → URL Configuration**, add your deployed app URL to the allowed redirect URLs. This is required for password-reset links.
+4. Install and run:
 
 ```bash
 corepack pnpm install
@@ -53,6 +54,7 @@ Every page payload is encrypted as JSON with AES-256-GCM using a fresh 12-byte I
 ### Forgotten passphrase
 
 **There is no recovery.** Losing the vault secret key makes all encrypted data unrecoverable.
+The account's login password can be reset by email; resetting it does not recover or change the separate vault secret key.
 
 ### Server-visible metadata
 

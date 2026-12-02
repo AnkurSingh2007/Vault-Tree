@@ -9,19 +9,33 @@ import { useVaultStore } from "./store/vault";
 import { TreeSidebar } from "./components/TreeSidebar";
 import { PageEditor } from "./components/PageEditor";
 import { CommandPalette } from "./components/CommandPalette";
+import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { useThemeStore } from "./store/theme";
+import { PasswordRecoveryScreen } from "./pages/PasswordRecoveryScreen";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [hasMeta, setHasMeta] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [recoveringPassword, setRecoveringPassword] = useState(false);
   const unlocked = useVaultStore((state) => state.unlocked);
+  const theme = useThemeStore((state) => state.theme);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session)).finally(() => setLoading(false));
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession);
+      if (event === "PASSWORD_RECOVERY") setRecoveringPassword(true);
+      if (event === "SIGNED_OUT") setRecoveringPassword(false);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
+  }, [theme]);
 
   useEffect(() => {
     if (!session) {
@@ -85,6 +99,7 @@ export default function App() {
 
   if (loading) return <main className="auth-shell"><div className="loading">Loading</div></main>;
   if (!session) return <AuthScreen />;
+  if (recoveringPassword) return <PasswordRecoveryScreen onComplete={() => setRecoveringPassword(false)} />;
   if (!unlocked) return <UnlockScreen userId={session.user.id} hasMeta={hasMeta} />;
   return (
     <main className="workspace">
@@ -96,6 +111,7 @@ export default function App() {
           <span className="topbar-location">{session.user.email}</span>
         </div>
         <div className="topbar-actions">
+          <ThemeSwitcher />
           <button className="quick-command" onClick={() => setPalette(true)}>
             <span>Quick find</span><kbd>⌘ K</kbd>
           </button>
