@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthScreen } from "./pages/AuthScreen";
 import { UnlockScreen } from "./pages/UnlockScreen";
 import { supabase } from "./lib/supabase";
-import { getVaultMeta } from "./lib/vaultMeta";
+import { getVaultMeta, type VaultMetaRow } from "./lib/vaultMeta";
 import { clearSecret } from "./lib/sessionSecret";
 import { useVaultStore } from "./store/vault";
 import { TreeSidebar } from "./components/TreeSidebar";
@@ -16,11 +17,25 @@ import { PasswordRecoveryScreen } from "./pages/PasswordRecoveryScreen";
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const [hasMeta, setHasMeta] = useState(false);
   const [palette, setPalette] = useState(false);
   const [recoveringPassword, setRecoveringPassword] = useState(false);
   const unlocked = useVaultStore((state) => state.unlocked);
   const theme = useThemeStore((state) => state.theme);
+  const queryClient = useQueryClient();
+  const userId = session?.user.id;
+  const {
+    data: vaultMeta,
+    isLoading: metaLoading,
+    error: metaError,
+    refetch: refetchVaultMeta
+  } = useQuery({
+    queryKey: ["vault-meta", userId],
+    queryFn: () => getVaultMeta(userId!),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false
+  });
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session)).finally(() => setLoading(false));
@@ -36,14 +51,6 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
   }, [theme]);
-
-  useEffect(() => {
-    if (!session) {
-      setHasMeta(false);
-      return;
-    }
-    getVaultMeta(session.user.id).then((meta) => setHasMeta(Boolean(meta))).catch(() => setHasMeta(false));
-  }, [session]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -100,7 +107,23 @@ export default function App() {
   if (loading) return <main className="auth-shell"><div className="loading">Loading</div></main>;
   if (!session) return <AuthScreen />;
   if (recoveringPassword) return <PasswordRecoveryScreen onComplete={() => setRecoveringPassword(false)} />;
-  if (!unlocked) return <UnlockScreen userId={session.user.id} hasMeta={hasMeta} />;
+  if (metaLoading) return <main className="auth-shell"><div className="loading">Checking your vault…</div></main>;
+  if (metaError) return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <h1>Could not connect to your vault</h1>
+        <p className="subtitle">Check your connection, then try again.</p>
+        <button className="primary" onClick={() => void refetchVaultMeta()}>Retry</button>
+      </section>
+    </main>
+  );
+  if (!unlocked) return (
+    <UnlockScreen
+      userId={session.user.id}
+      meta={vaultMeta ?? null}
+      onVaultMetaChange={(meta: VaultMetaRow) => queryClient.setQueryData<VaultMetaRow | null>(["vault-meta", session.user.id], meta)}
+    />
+  );
   return (
     <main className="workspace">
       <header className="topbar">

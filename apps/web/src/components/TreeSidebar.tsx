@@ -1,4 +1,5 @@
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { PagePayload } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
@@ -14,22 +15,35 @@ import {
 import { clearSecret } from "../lib/sessionSecret";
 
 export function TreeSidebar() {
-  const vault = useVaultStore();
+  const dek = useVaultStore((state) => state.dek);
+  const userId = useVaultStore((state) => state.userId);
   const tree = useTreeStore();
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ ids: Set<string>; rows: NodeRow[]; payloads: Map<string, PagePayload> } | null>(null);
   const deleteTimer = useRef<number | null>(null);
 
+  const nodesQuery = useQuery({
+    queryKey: ["nodes", userId],
+    queryFn: fetchNodes,
+    enabled: Boolean(dek && userId),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false
+  });
+
   useEffect(() => {
-    if (!vault.dek) return;
-    fetchNodes()
-      .then(async (rows) => {
-        const payloads = await decryptSkeleton(vault.dek!, rows);
-        tree.setData(rows, payloads);
+    if (!dek || !nodesQuery.data) return;
+    let active = true;
+    decryptSkeleton(dek, nodesQuery.data)
+      .then((payloads) => {
+        if (active) tree.setData(nodesQuery.data!, payloads);
       })
-      .catch(() => tree.setData([], new Map()));
-  }, [vault.dek]);
+      .catch(() => {
+        if (active) tree.setData(nodesQuery.data!, new Map());
+      });
+    return () => { active = false; };
+  }, [dek, nodesQuery.data]);
 
   useEffect(() => {
     if (!menu) return;
@@ -74,32 +88,32 @@ export function TreeSidebar() {
   }
 
   async function addChild(parentId: string | null) {
-    if (!vault.dek || !vault.userId) return;
-    const row = await createNode(vault.dek, vault.userId, parentId, defaultPayload());
+    if (!dek || !userId) return;
+    const row = await createNode(dek, userId, parentId, defaultPayload());
     const payload = tree.payloads.get(row.id) ?? defaultPayload();
     tree.upsertRow(row, payload);
     tree.setSelected(row.id);
   }
 
   async function rename(id: string, title: string) {
-    if (!vault.dek) return;
+    if (!dek) return;
     const row = tree.rows.find((item) => item.id === id);
     const payload = tree.payloads.get(id);
-    if (!row || !payload) return;
+    if (!row || !payload || payload.title === title) return;
     const next = { ...payload, title };
-    const updated = await updateNode(vault.dek, row, next);
+    const updated = await updateNode(dek, row, next);
     tree.upsertRow(updated, next);
   }
 
   async function moveTo(id: string, parentId: string | null) {
-    if (!vault.dek) return;
+    if (!dek) return;
     if (parentId && isDescendant(parentId, id)) return;
     const row = tree.rows.find((item) => item.id === id);
     const payload = tree.payloads.get(id);
-    if (!row || !payload) return;
+    if (!row || !payload || row.parent_id === parentId) return;
     const nextRow = { ...row, parent_id: parentId };
     const nextPayload = { ...payload, sort_key: "a0" };
-    const updated = await updateNode(vault.dek, nextRow, nextPayload);
+    const updated = await updateNode(dek, nextRow, nextPayload);
     tree.upsertRow(updated, nextPayload);
   }
 
@@ -136,11 +150,11 @@ export function TreeSidebar() {
   }
 
   async function duplicate(id: string) {
-    if (!vault.dek || !vault.userId) return;
+    if (!dek || !userId) return;
     const source = tree.rows.find((row) => row.id === id);
     const payload = tree.payloads.get(id);
     if (!source || !payload) return;
-    const copy = await createNode(vault.dek, vault.userId, source.parent_id, {
+    const copy = await createNode(dek, userId, source.parent_id, {
       ...payload,
       title: `${payload.title} copy`
     });
@@ -219,6 +233,7 @@ export function TreeSidebar() {
         <button className="sidebar-add" aria-label="Add page" onClick={() => void addChild(null)}>＋</button>
       </div>
       <div className="tree">{renderRows(null)}</div>
+      {nodesQuery.isError && <button className="tree-load-error" onClick={() => void nodesQuery.refetch()}>Pages failed to load · Retry</button>}
       <div className="sidebar-footer">
         <div className="footer-lock"><span className="security-status"><span /> RLS protected</span></div>
         <button className="lock-button" onClick={() => { clearSecret(); useVaultStore.getState().lock(); }}>

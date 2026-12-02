@@ -36,28 +36,48 @@ export function PageEditor() {
   const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
   const revealTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const saveInFlight = useRef(false);
+  const pendingSave = useRef<{ dek: CryptoKey; row: NonNullable<typeof row>; payload: PagePayload } | null>(null);
 
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     if (revealTimer.current) window.clearTimeout(revealTimer.current);
   }, []);
 
-  function setPayload(next: PagePayload, immediate = false) {
+  function flushSave() {
+    if (saveInFlight.current || !pendingSave.current) return;
+    const job = pendingSave.current;
+    pendingSave.current = null;
+    saveInFlight.current = true;
+    const currentRow = useTreeStore.getState().rows.find((item) => item.id === job.row.id) ?? job.row;
+    void updateNode(job.dek, currentRow, job.payload)
+      .then((updated) => {
+        const latest = pendingSave.current;
+        upsertRow(updated, latest?.row.id === job.row.id ? latest.payload : job.payload);
+        if (!latest) setSaveState("saved");
+      })
+      .catch(() => setSaveState("error"))
+      .finally(() => {
+        saveInFlight.current = false;
+        if (pendingSave.current && saveTimer.current === null) {
+          saveTimer.current = window.setTimeout(() => {
+            saveTimer.current = null;
+            flushSave();
+          }, 1200);
+        }
+      });
+  }
+
+  function setPayload(next: PagePayload) {
     if (!row || !dek) return;
     upsertRow(row, next);
     setSaveState("saving");
+    pendingSave.current = { dek, row, payload: next };
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    const save = async () => {
-      try {
-        const updated = await updateNode(dek, row, next);
-        upsertRow(updated, next);
-        setSaveState("saved");
-      } catch {
-        setSaveState("error");
-      }
-    };
-    if (immediate) void save();
-    else saveTimer.current = window.setTimeout(save, 800);
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null;
+      flushSave();
+    }, 1200);
   }
 
   function revealAll() {
@@ -137,7 +157,7 @@ export function PageEditor() {
         ? { ...item, data: { ...(item.data as Record<string, unknown>), text: String((item.data as Record<string, unknown>).text ?? "").replace(/\/$/, "") } }
         : item)
       : blocks;
-    setPayload({ ...payload, blocks: nextBlocks }, true);
+    setPayload({ ...payload, blocks: nextBlocks });
     setSlashFor(null);
     setInsertMenu(false);
   }
@@ -159,7 +179,7 @@ export function PageEditor() {
     if (!payload) return;
     const created = createBlock(type);
     const block = data ? { ...created, data: { ...(created.data as Record<string, unknown>), ...data } } : created;
-    setPayload({ ...payload, blocks: [...payload.blocks, block] }, true);
+    setPayload({ ...payload, blocks: [...payload.blocks, block] });
   }
 
   function renderMarkdown(text: string): ReactNode {
@@ -195,7 +215,7 @@ export function PageEditor() {
     if (source < 0 || target < 0) return;
     const [moved] = blocks.splice(source, 1);
     blocks.splice(target, 0, moved);
-    setPayload({ ...payload, blocks }, true);
+    setPayload({ ...payload, blocks });
   }
 
   function renderBlock(block: PageBlock) {

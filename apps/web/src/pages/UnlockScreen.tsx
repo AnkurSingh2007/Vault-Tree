@@ -11,16 +11,18 @@ import {
 } from "@vault-tree/crypto";
 import { supabase } from "../lib/supabase";
 import { clearSecret, rememberSecret } from "../lib/sessionSecret";
-import { createVaultMeta, getVaultMeta } from "../lib/vaultMeta";
+import { createVaultMeta } from "../lib/vaultMeta";
 import { useVaultStore } from "../store/vault";
 import { AuthFrame } from "../components/AuthFrame";
+import type { VaultMetaRow } from "../lib/vaultMeta";
 
 interface Props {
   userId: string;
-  hasMeta: boolean;
+  meta: VaultMetaRow | null;
+  onVaultMetaChange: (meta: VaultMetaRow) => void;
 }
 
-export function UnlockScreen({ userId, hasMeta }: Props) {
+export function UnlockScreen({ userId, meta, onVaultMetaChange }: Props) {
   const [passphrase, setPassphrase] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [confirmedLoss, setConfirmedLoss] = useState(false);
@@ -32,7 +34,6 @@ export function UnlockScreen({ userId, hasMeta }: Props) {
     setBusy(true);
     setError("");
     try {
-      const meta = await getVaultMeta(userId);
       if (!meta) throw new Error("Vault setup is missing");
       const kek = await deriveKek(passphrase, meta.kdf_params);
       const valid = await verifyPassphrase(kek, { ciphertext: meta.verifier_ciphertext, iv: meta.verifier_iv });
@@ -61,6 +62,14 @@ export function UnlockScreen({ userId, hasMeta }: Props) {
       const wrapped = await wrapDek(kek, dek);
       const verifier = await createVerifier(kek);
       await createVaultMeta(userId, params, wrapped, verifier);
+      onVaultMetaChange({
+        user_id: userId,
+        kdf_params: params,
+        wrapped_dek: wrapped.ciphertext,
+        dek_iv: wrapped.iv,
+        verifier_ciphertext: verifier.ciphertext,
+        verifier_iv: verifier.iv
+      });
       rememberSecret(passphrase);
       useVaultStore.getState().setUnlocked(userId, await unwrapDek(kek, wrapped));
     } catch {
@@ -76,7 +85,7 @@ export function UnlockScreen({ userId, hasMeta }: Props) {
     await supabase.auth.signOut();
   }
 
-  if (!hasMeta) {
+  if (!meta) {
     return (
       <AuthFrame>
         <div className="auth-heading">

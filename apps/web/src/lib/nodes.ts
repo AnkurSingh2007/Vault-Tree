@@ -79,7 +79,7 @@ export async function createNode(
 
 export async function updateNode(dek: CryptoKey, row: NodeRow, payload: PagePayload): Promise<NodeRow> {
   const envelope = await workerEncryptPage(dek, row.id, payload);
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("nodes")
     .update({
       parent_id: row.parent_id,
@@ -87,16 +87,19 @@ export async function updateNode(dek: CryptoKey, row: NodeRow, payload: PagePayl
       iv: envelope.iv,
       version: ENVELOPE_VERSION
     })
-    .eq("id", row.id)
-    .select("id,user_id,parent_id,ciphertext,iv,version,created_at,updated_at")
-    .single();
+    .eq("id", row.id);
   if (error) throw error;
-  return data as NodeRow;
+  return {
+    ...row,
+    ciphertext: envelope.ciphertext,
+    iv: envelope.iv,
+    version: ENVELOPE_VERSION,
+    updated_at: new Date().toISOString()
+  };
 }
 
 export async function deleteNodes(ids: string[]): Promise<void> {
-  for (const id of ids) {
-    const { error } = await supabase.from("nodes").delete().eq("id", id);
-    if (error) throw error;
-  }
+  if (ids.length === 0) return;
+  const { error } = await supabase.from("nodes").delete().in("id", ids);
+  if (error) throw error;
 }
