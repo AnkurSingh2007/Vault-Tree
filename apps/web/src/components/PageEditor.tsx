@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PagePayload, PageBlock } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
@@ -12,7 +12,19 @@ import { ExportImport } from "./ExportImport";
 type EditorMode = "write" | "split" | "preview";
 
 function renderInline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g).map((part, index) => {
+  return text.split(/(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g).map((part, index) => {
+    const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link) {
+      try {
+        const url = new URL(link[2], window.location.href);
+        if (["http:", "https:", "mailto:"].includes(url.protocol)) {
+          return <a key={index} href={url.href} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+        }
+      } catch {
+        return <span key={index}>{part}</span>;
+      }
+      return <span key={index}>{part}</span>;
+    }
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
     if (part.startsWith("`") && part.endsWith("`")) return <code key={index}>{part.slice(1, -1)}</code>;
     if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
@@ -36,10 +48,18 @@ export function PageEditor() {
   const [mode, setMode] = useState<EditorMode>("write");
   const [openToggles, setOpenToggles] = useState<Set<string>>(new Set());
   const [tableError, setTableError] = useState("");
+  const [editorZoom, setEditorZoom] = useState(() => {
+    const saved = Number(localStorage.getItem("vault-tree.editor-zoom"));
+    return Number.isFinite(saved) && saved >= 1 && saved <= 1.3 ? saved : 1.1;
+  });
   const revealTimer = useRef<number | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef(false);
+  const saveFailed = useRef(false);
+  const saveImmediately = useRef(false);
   const pendingSave = useRef<{ dek: CryptoKey; row: NonNullable<typeof row>; payload: PagePayload } | null>(null);
+  const textareas = useRef(new Map<string, HTMLTextAreaElement>());
+  const textSelection = useRef<{ id: string; start: number; end: number } | null>(null);
 
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -51,6 +71,7 @@ export function PageEditor() {
     const job = pendingSave.current;
     pendingSave.current = null;
     saveInFlight.current = true;
+    saveFailed.current = false;
     const currentRow = useTreeStore.getState().rows.find((item) => item.id === job.row.id) ?? job.row;
     void updateNode(job.dek, currentRow, job.payload)
       .then((updated) => {
@@ -58,15 +79,22 @@ export function PageEditor() {
         upsertRow(updated, latest?.row.id === job.row.id ? latest.payload : job.payload);
         if (!latest) setSaveState("saved");
       })
-      .catch(() => setSaveState("error"))
+      .catch(() => {
+        if (!pendingSave.current) pendingSave.current = job;
+        saveFailed.current = true;
+        saveImmediately.current = false;
+        setSaveState("error");
+      })
       .finally(() => {
         saveInFlight.current = false;
-        if (pendingSave.current && saveTimer.current === null) {
+        if (pendingSave.current && saveTimer.current === null && !saveFailed.current) {
+          const delay = saveImmediately.current ? 0 : 1200;
+          saveImmediately.current = false;
           saveTimer.current = window.setTimeout(() => {
             saveTimer.current = null;
             flushSave();
-          }, 1200);
-        }
+          }, delay);
+        } else if (!pendingSave.current) saveImmediately.current = false;
       });
   }
 
@@ -74,12 +102,34 @@ export function PageEditor() {
     if (!row || !dek) return;
     upsertRow(row, next);
     setSaveState("saving");
+    saveFailed.current = false;
     pendingSave.current = { dek, row, payload: next };
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null;
       flushSave();
     }, 1200);
+  }
+
+  function saveNow() {
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    if (saveInFlight.current) {
+      if (pendingSave.current) saveImmediately.current = true;
+      return;
+    }
+    if (!pendingSave.current) return;
+    saveFailed.current = false;
+    setSaveState("saving");
+    flushSave();
+  }
+
+  function adjustZoom(amount: number) {
+    setEditorZoom((current) => {
+      const next = Math.min(1.3, Math.max(1, Math.round((current + amount) * 100) / 100));
+      localStorage.setItem("vault-tree.editor-zoom", String(next));
+      return next;
+    });
   }
 
   function revealAll() {
@@ -98,6 +148,61 @@ export function PageEditor() {
     setPayload({
       ...payload,
       blocks: payload.blocks.map((block) => block.id === id ? { ...block, data } : block)
+    });
+  }
+
+  function removeBlock(id: string) {
+    if (!payload || !window.confirm("Delete this block?")) return;
+    setPayload({ ...payload, blocks: payload.blocks.filter((block) => block.id !== id) });
+  }
+
+  function duplicateBlock(id: string) {
+    if (!payload) return;
+    const index = payload.blocks.findIndex((block) => block.id === id);
+    if (index < 0) return;
+    const source = payload.blocks[index];
+    const copy: PageBlock = {
+      ...source,
+      id: crypto.randomUUID(),
+      data: structuredClone(source.data)
+    };
+    const blocks = [...payload.blocks];
+    blocks.splice(index + 1, 0, copy);
+    setPayload({ ...payload, blocks });
+  }
+
+  function rememberTextSelection(id: string, element: HTMLTextAreaElement) {
+    textSelection.current = {
+      id,
+      start: element.selectionStart,
+      end: element.selectionEnd
+    };
+  }
+
+  function formatSelectedText(format: "bold" | "italic" | "code" | "link") {
+    const selection = textSelection.current;
+    if (!selection || !payload) {
+      window.alert("Click inside a text block first, then choose the formatting.");
+      return;
+    }
+    const block = payload.blocks.find((item) => item.id === selection.id);
+    const data = (block?.data && typeof block.data === "object" ? block.data : {}) as Record<string, unknown>;
+    const text = typeof data.text === "string" ? data.text : "";
+    const selected = text.slice(selection.start, selection.end);
+    const value = selected || (format === "link" ? "link text" : "text");
+    const replacement = format === "bold" ? `**${value}**`
+      : format === "italic" ? `*${value}*`
+        : format === "code" ? `\`${value}\``
+          : `[${value}](https://example.com)`;
+    const nextText = `${text.slice(0, selection.start)}${replacement}${text.slice(selection.end)}`;
+    updateBlock(selection.id, { ...data, text: nextText });
+    window.requestAnimationFrame(() => {
+      const textarea = textareas.current.get(selection.id);
+      if (!textarea) return;
+      const start = selection.start + (selected ? 0 : format === "link" ? 1 : format === "code" ? 1 : format === "bold" ? 2 : 1);
+      textarea.focus();
+      textarea.setSelectionRange(start, start + value.length);
+      rememberTextSelection(selection.id, textarea);
     });
   }
 
@@ -293,7 +398,7 @@ export function PageEditor() {
     setPayload({ ...payload, blocks });
   }
 
-  function renderBlock(block: PageBlock) {
+  function renderBlock(block: PageBlock, isLastTextBlock = false) {
     const data = (typeof block.data === "object" && block.data !== null ? block.data : {}) as Record<string, unknown>;
     if (mode === "preview") return renderPreviewBlock(block, data);
     if (block.type === "divider") {
@@ -306,15 +411,37 @@ export function PageEditor() {
         <textarea
           className={heading ? "block-heading" : "block-text"}
           value={value}
-          placeholder={heading ? "Heading" : "Type '/' for blocks"}
+          placeholder={heading ? "Heading" : isLastTextBlock ? "Write something, or type '/' for blocks" : ""}
+          ref={(element) => {
+            if (!element) {
+              textareas.current.delete(block.id);
+              return;
+            }
+            textareas.current.set(block.id, element);
+            element.style.height = "auto";
+            element.style.height = `${element.scrollHeight}px`;
+          }}
+          onSelect={(event) => rememberTextSelection(block.id, event.currentTarget)}
+          onClick={(event) => rememberTextSelection(block.id, event.currentTarget)}
+          onKeyUp={(event) => rememberTextSelection(block.id, event.currentTarget)}
+          onInput={(event) => {
+            event.currentTarget.style.height = "auto";
+            event.currentTarget.style.height = `${event.currentTarget.scrollHeight}px`;
+          }}
           onChange={(event) => {
             updateBlock(block.id, { ...data, text: event.target.value });
             setSlashFor(event.target.value === "/" ? block.id : null);
           }}
           onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && ["b", "i"].includes(event.key.toLowerCase())) {
+              event.preventDefault();
+              rememberTextSelection(block.id, event.currentTarget);
+              formatSelectedText(event.key.toLowerCase() === "b" ? "bold" : "italic");
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              insertBlock("text", block.id);
+              if (value.trim()) insertBlock("text", block.id);
             }
           }}
         />
@@ -439,6 +566,14 @@ export function PageEditor() {
           ? { ...item, id: item.id ?? crypto.randomUUID(), cells: { ...item.cells, [columnId]: value } }
           : item)
       });
+      const deleteTableRow = (rowIndex: number) => {
+        const tableRow = rows[rowIndex];
+        const hasLinkedPage = tableRow && columns.some((column) =>
+          column.type === "page" && Boolean(tableRow.cells?.[column.id])
+        );
+        if (hasLinkedPage && !window.confirm("Remove this row? Its linked detail page will remain in your page tree.")) return;
+        updateBlock(block.id, { ...data, columns, rows: rows.filter((_, index) => index !== rowIndex) });
+      };
       const typeLabels: Record<string, string> = {
         text: "Text",
         email: "Email",
@@ -486,7 +621,7 @@ export function PageEditor() {
                   })}>◆</button>
                 </th>
               ))}
-              <th className="table-actions"><button onClick={addColumn} title="Add property">＋ Property</button></th>
+              <th className="table-actions"><button onClick={addColumn} title="Add property">＋ Property</button><span>Actions</span></th>
             </tr></thead>
             <tbody>
               {rows.map((tableRow, rowIndex) => (
@@ -523,7 +658,9 @@ export function PageEditor() {
                       onChange={(event) => updateCell(rowIndex, column.id, event.target.value)}
                     /></td>;
                   })}
-                  <td className="table-actions"><button aria-label="Delete row" onClick={() => updateBlock(block.id, { ...data, columns, rows: rows.filter((_, index) => index !== rowIndex) })}>×</button></td>
+                  <td className="table-actions">
+                    <button className="delete-row-button" aria-label={`Delete row ${rowIndex + 1}`} title="Delete row" onClick={() => deleteTableRow(rowIndex)}><span aria-hidden="true">⌫</span> Delete</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -545,7 +682,7 @@ export function PageEditor() {
                   <td><input value={item.key ?? ""} placeholder="KEY" onChange={(event) => updateRows(rows.map((row, rowIndex) => rowIndex === index ? { ...row, key: event.target.value } : row))} /></td>
                   <td><input type={item.secret && !revealed ? "password" : "text"} value={item.value ?? ""} placeholder="Value" onChange={(event) => updateRows(rows.map((row, rowIndex) => rowIndex === index ? { ...row, value: event.target.value } : row))} /></td>
                   <td><input aria-label="Mark value as secret" type="checkbox" checked={Boolean(item.secret)} onChange={(event) => updateRows(rows.map((row, rowIndex) => rowIndex === index ? { ...row, secret: event.target.checked } : row))} /></td>
-                  <td className="table-actions"><button aria-label="Delete row" onClick={() => updateRows(rows.filter((_, rowIndex) => rowIndex !== index))}>×</button></td>
+                  <td className="table-actions"><button className="delete-row-button" aria-label={`Delete ${block.type === "env_block" ? "variable" : "key-value"} row ${index + 1}`} onClick={() => updateRows(rows.filter((_, rowIndex) => rowIndex !== index))}><span aria-hidden="true">⌫</span> Delete</button></td>
                 </tr>
               ))}
             </tbody>
@@ -580,8 +717,26 @@ export function PageEditor() {
     return <section className="editor empty-editor"><h1>Select a page</h1></section>;
   }
 
+  const lastTextBlockId = [...payload.blocks].reverse().find((block) => block.type === "text")?.id;
+  const canSaveNow = saveState === "error" || (saveState === "saving" && (!saveInFlight.current || Boolean(pendingSave.current)));
+
   return (
-    <section className={`editor notes-editor font-${payload.font_style ?? "sans"}`}>
+    <section
+      className={`editor notes-editor font-${payload.font_style ?? "sans"}`}
+      style={{
+        "--editor-body-size": `${12 * editorZoom}px`,
+        "--editor-heading-size": `${20 * editorZoom}px`,
+        "--editor-title-size": `${34 * editorZoom}px`,
+        "--editor-mobile-title-size": `${23 * editorZoom}px`,
+        "--editor-meta-size": `${10 * editorZoom}px`,
+        "--editor-toolbar-size": `${9 * editorZoom}px`,
+        "--editor-preview-size": `${12 * editorZoom}px`,
+        "--editor-preview-heading-size": `${21 * editorZoom}px`,
+        "--editor-preview-h1-size": `${27 * editorZoom}px`,
+        "--editor-preview-h3-size": `${16 * editorZoom}px`,
+        "--editor-table-size": `${11 * editorZoom}px`
+      } as CSSProperties}
+    >
       <div className="breadcrumb">Workspace <span>/</span> Pages <span>/</span> {payload.title}</div>
       <div className="page-title-row">
         <button className="icon-button" onClick={() => setPayload({ ...payload, icon: payload.icon ? null : "📄" })}>{payload.icon ?? "＋"}</button>
@@ -607,6 +762,11 @@ export function PageEditor() {
             <button onClick={() => addInlineBlock("heading", { level: 1 })}>H1</button>
             <button onClick={() => addInlineBlock("heading", { level: 2 })}>H2</button>
             <span className="toolbar-separator" />
+            <button title="Bold selected text (Ctrl/Cmd+B)" onMouseDown={(event) => event.preventDefault()} onClick={() => formatSelectedText("bold")}><strong>B</strong></button>
+            <button title="Italic selected text (Ctrl/Cmd+I)" onMouseDown={(event) => event.preventDefault()} onClick={() => formatSelectedText("italic")}><em>I</em></button>
+            <button title="Inline code" onMouseDown={(event) => event.preventDefault()} onClick={() => formatSelectedText("code")}>{"</>"}</button>
+            <button title="Add link" onMouseDown={(event) => event.preventDefault()} onClick={() => formatSelectedText("link")}>↗ Link</button>
+            <span className="toolbar-separator" />
             <button onClick={() => addInlineBlock("bulleted_list")}>• Bullet</button>
             <button onClick={() => addInlineBlock("checklist")}>☑ To-do</button>
             <button className="toolbar-highlight" onClick={() => addInlineBlock("callout")}>✦ Callout</button>
@@ -616,21 +776,26 @@ export function PageEditor() {
             <button onClick={() => addInlineBlock("code")}>{"</>"} Code</button>
             <button onClick={() => addInlineBlock("quote")}>❞ Quote</button>
           </div>
+          <div className="note-toolbar-hint">Select text to format · Enter adds a block · Shift+Enter adds a line · Type / to insert</div>
         </div>
         <div className={`note-canvas mode-${mode}`}>
           {mode !== "preview" && <div className="blocks note-write-pane">
             {payload.blocks.map((block) => (
-              <div
-                key={block.id}
-                className="block"
-                draggable
-                onDragStart={(event) => event.dataTransfer.setData("block-id", block.id)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => reorderBlock(event.dataTransfer.getData("block-id"), block.id)}
-              >
-                <button className="drag-handle" title="Drag block">⠿</button>
-                {renderBlock(block)}
-              </div>
+                <div
+                  key={block.id}
+                  className="block"
+                  draggable
+                  onDragStart={(event) => event.dataTransfer.setData("block-id", block.id)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => reorderBlock(event.dataTransfer.getData("block-id"), block.id)}
+                >
+                  <button className="drag-handle" title="Drag block" aria-label="Drag block">⠿</button>
+                  {renderBlock(block, block.id === lastTextBlockId)}
+                  <div className="block-actions">
+                    <button title="Duplicate block" aria-label="Duplicate block" onClick={() => duplicateBlock(block.id)}>⧉</button>
+                    <button className="block-remove" title="Delete block" aria-label="Delete block" onClick={() => removeBlock(block.id)}>×</button>
+                  </div>
+                </div>
             ))}
             {payload.blocks.length === 0 && <div className="editor-empty-hint">Start with a heading, note, or table. Your content is encrypted as you edit.</div>}
           </div>}
@@ -644,8 +809,18 @@ export function PageEditor() {
           </article>}
         </div>
         <div className="note-editor-footer">
-          <span>{wordCount} {wordCount === 1 ? "word" : "words"} · encrypted note</span>
-          <span className={`save-status ${saveState}`}><i />{saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed · edit to retry" : "All changes saved"}</span>
+          <div className="note-footer-left">
+            <span>{wordCount} {wordCount === 1 ? "word" : "words"} · encrypted note</span>
+            <div className="editor-zoom-control" aria-label="Editor text size">
+              <button aria-label="Decrease editor text size" title="Decrease text size" disabled={editorZoom <= 1} onClick={() => adjustZoom(-0.05)}>A−</button>
+              <span>{Math.round(editorZoom * 100)}%</span>
+              <button aria-label="Increase editor text size" title="Increase text size" disabled={editorZoom >= 1.3} onClick={() => adjustZoom(0.05)}>A+</button>
+            </div>
+          </div>
+          <div className="note-save-controls">
+            <span className={`save-status ${saveState}`}><i />{saveState === "saving" ? "Saving securely…" : saveState === "error" ? "Save failed" : "All changes saved"}</span>
+            <button className="save-now-button" disabled={!canSaveNow} onClick={saveNow}>{saveState === "error" ? "Retry save" : "Save now"}</button>
+          </div>
         </div>
       </div>
       <div className="block-insert-wrap">
