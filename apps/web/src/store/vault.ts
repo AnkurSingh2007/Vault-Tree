@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearGmailSession } from "../lib/gmailSubscriptions";
 
 interface VaultState {
   dek: CryptoKey | null;
@@ -15,5 +16,8 @@ export const useVaultStore = create<VaultState>((set) => ({
   unlocked: false,
   unlockMethod: null,
   setUnlocked: (userId, dek, method = "passphrase") => set({ userId, dek, unlocked: true, unlockMethod: method }),
-  lock: () => set({ dek: null, userId: null, unlocked: false, unlockMethod: null })
+  lock: () => {
+    clearGmailSession();
+    set({ dek: null, userId: null, unlocked: false, unlockMethod: null });
+  }
 }));

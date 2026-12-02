@@ -21,6 +21,7 @@ import TableCell from "@tiptap/extension-table-cell";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { useState } from "react";
 import { useTreeStore } from "../store/tree";
+import { SubscriptionBlockView } from "./editor/SubscriptionBlockView";
 
 type AttributeMap = Record<string, unknown>;
 
@@ -581,6 +582,18 @@ const KeyValueTable = Node.create({
   addNodeView: () => ReactNodeViewRenderer(RowsNodeView)
 });
 
+const SubscriptionTable = Node.create({
+  name: "subscriptionTable",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes: () => ({ rows: jsonAttribute("rows") }),
+  parseHTML: () => [{ tag: 'div[data-node-type="subscriptionTable"]' }],
+  renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes(HTMLAttributes, { "data-node-type": "subscriptionTable" })],
+  addNodeView: () => ReactNodeViewRenderer(SubscriptionBlockView)
+});
+
 const PageLink = Node.create({
   name: "pageLink",
   group: "block",
@@ -780,7 +793,7 @@ const TrailingNode = Extension.create({
         const boundary = selection.$from.before();
         if (boundary <= 0) return false;
         const previous = state.doc.resolve(boundary).nodeBefore;
-        if (!previous?.isAtom || !["secretField", "property", "environmentBlock", "keyValueTable", "pageLink", "mathBlock"].includes(previous.type.name)) {
+        if (!previous?.isAtom || !["secretField", "property", "environmentBlock", "keyValueTable", "subscriptionTable", "pageLink", "mathBlock"].includes(previous.type.name)) {
           return false;
         }
         const from = boundary - previous.nodeSize;
@@ -883,6 +896,7 @@ export const documentExtensions = [
   Property,
   EnvironmentBlock,
   KeyValueTable,
+  SubscriptionTable,
   PageLink,
   Callout,
   Toggle,

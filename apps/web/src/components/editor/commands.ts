@@ -18,6 +18,7 @@ export type InsertKind =
   | "property"
   | "env"
   | "key-value"
+  | "subscriptions"
   | "page-link"
   | "math";
 
@@ -47,6 +48,7 @@ export const EDITOR_COMMANDS: CommandItem[] = [
   { kind: "secret-field", category: "Vault & secrets", label: "Secret field", description: "Masked credential with password generator", badge: "🔐", keywords: ["password", "token", "key", "api"] },
   { kind: "env", category: "Vault & secrets", label: "Environment (.env)", description: "Key-value env vars with raw .env paste", badge: "{}", keywords: ["dotenv", "env", "variables", "secrets"] },
   { kind: "key-value", category: "Vault & secrets", label: "Key / value list", description: "Flexible key/value pairs with secret flags", badge: "≡", keywords: ["kv", "pairs", "config"] },
+  { kind: "subscriptions", category: "Vault & secrets", label: "Subscriptions & Gmail scan", description: "Track recurring plans & scan Gmail receipts", badge: "💳", keywords: ["subs", "subscriptions", "gmail", "billing", "renewal", "recurring"] },
   { kind: "property", category: "Vault & secrets", label: "Property field", description: "Typed URL, email, date, or text field", badge: "◈", keywords: ["url", "email", "date", "meta"] },
   { kind: "table", category: "Structured", label: "Table", description: "Add a responsive multi-column table", badge: "⊞", keywords: ["grid", "spreadsheet", "rows"] },
   { kind: "page-link", category: "Structured", label: "Link to page", description: "Reference another encrypted page", badge: "↗", keywords: ["backlink", "mention", "relation"] },
@@ -80,6 +82,7 @@ export function applyInsertCommand(
     case "property": chain.insertContent({ type: "property", attrs: { kind: "url", label: "", value: "", secret: false } }).run(); break;
     case "env": chain.insertContent({ type: "environmentBlock", attrs: { rows: [{ key: "", value: "", secret: true }], language: "dotenv" } }).run(); break;
     case "key-value": chain.insertContent({ type: "keyValueTable", attrs: { rows: [{ key: "", value: "", secret: false }] } }).run(); break;
+    case "subscriptions": chain.insertContent({ type: "subscriptionTable", attrs: { rows: [] } }).run(); break;
     case "page-link": chain.insertContent({ type: "pageLink", attrs: { pageId: "" } }).run(); break;
     case "math": chain.insertContent({ type: "mathBlock", attrs: { expression: "" } }).run(); break;
   }

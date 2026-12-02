@@ -31,6 +31,7 @@ const COVER_PRESETS: Array<{ label: string; value: string }> = [
 ];
 
 const STARTER_CHIPS: Array<{ kind: InsertKind; icon: string; label: string }> = [
+  { kind: "subscriptions", icon: "💳", label: "Subscriptions (Gmail)" },
   { kind: "secret-field", icon: "🔐", label: "Secret field" },
   { kind: "env", icon: "{}", label: ".env block" },
   { kind: "key-value", icon: "≡", label: "Key / value" },

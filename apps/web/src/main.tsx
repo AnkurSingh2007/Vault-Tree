@@ -2,49 +2,54 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
+import { consumeOAuthHashOnBoot } from "./lib/gmailSubscriptions";
 import "./styles.css";
 
-const queryClient = new QueryClient();
+const oauthBoot = consumeOAuthHashOnBoot();
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  const appBase = new URL(import.meta.env.BASE_URL, document.baseURI);
-  let refreshing = false;
+if (!oauthBoot.handledInPopup) {
+  const queryClient = new QueryClient();
 
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
+  if (import.meta.env.PROD && "serviceWorker" in navigator) {
+    const appBase = new URL(import.meta.env.BASE_URL, document.baseURI);
+    let refreshing = false;
 
-  navigator.serviceWorker
-    .register(new URL("sw.js", appBase), { scope: appBase.pathname })
-    .then((registration) => {
-      const notifyUpdate = (worker: ServiceWorker | null) => {
-        if (!worker) return;
-        window.dispatchEvent(new CustomEvent("vault-tree:sw-update", { detail: { worker } }));
-      };
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
 
-      if (registration.waiting && navigator.serviceWorker.controller) {
-        notifyUpdate(registration.waiting);
-      }
+    navigator.serviceWorker
+      .register(new URL("sw.js", appBase), { scope: appBase.pathname })
+      .then((registration) => {
+        const notifyUpdate = (worker: ServiceWorker | null) => {
+          if (!worker) return;
+          window.dispatchEvent(new CustomEvent("vault-tree:sw-update", { detail: { worker } }));
+        };
 
-      registration.addEventListener("updatefound", () => {
-        const installing = registration.installing;
-        if (!installing) return;
-        installing.addEventListener("statechange", () => {
-          if (installing.state === "installed" && navigator.serviceWorker.controller) {
-            notifyUpdate(installing);
-          }
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          notifyUpdate(registration.waiting);
+        }
+
+        registration.addEventListener("updatefound", () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) {
+              notifyUpdate(installing);
+            }
+          });
         });
-      });
-    })
-    .catch((cause: unknown) => console.error("Service worker registration failed", cause));
-}
+      })
+      .catch((cause: unknown) => console.error("Service worker registration failed", cause));
+  }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  </React.StrictMode>
-);
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </React.StrictMode>
+  );
+}

@@ -334,6 +334,39 @@ export function TreeSidebar({
     selectPage(row.id);
   }
 
+  async function openSubscriptionsPage() {
+    const existing = tree.rows.find((row) => {
+      const p = tree.payloads.get(row.id);
+      return p?.template_id === "subscriptions"
+        || p?.content.content.some((node) => node.type === "subscriptionTable");
+    });
+    if (existing) {
+      selectPage(existing.id);
+      return;
+    }
+    if (!dek || !userId) return;
+    const initial: PagePayload = {
+      title: "Subscriptions",
+      icon: "💳",
+      cover_color: null,
+      tags: ["subscriptions", "billing"],
+      sort_key: "a0",
+      template_id: "subscriptions",
+      content: {
+        type: "doc",
+        content: [
+          { type: "subscriptionTable", attrs: { rows: [] } },
+          { type: "paragraph" }
+        ]
+      },
+      blocks: [],
+      schema_version: 2
+    };
+    const created = await createNode(dek, userId, null, initial);
+    tree.upsertRow(created, initial);
+    selectPage(created.id);
+  }
+
   async function rename(id: string, title: string) {
     if (!dek) return;
     const row = tree.rows.find((item) => item.id === id);
@@ -631,6 +664,13 @@ export function TreeSidebar({
           onClick={() => setActiveTab("recents")}
         >
           <span aria-hidden="true">◷</span> Recents
+        </button>
+        <button
+          type="button"
+          className="sidebar-nav-item"
+          onClick={() => void openSubscriptionsPage()}
+        >
+          <span aria-hidden="true">💳</span> Subscriptions
         </button>
       </div>
 

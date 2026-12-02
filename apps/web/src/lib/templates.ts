@@ -30,5 +30,26 @@ export const starterTemplates: Array<{ name: string; description: string; payloa
   { name: ".env", description: "A ready-to-fill environment variable list.", payload: template(".env", "{}", ["env"], "env", [{ type: "env_block", data: { rows: [] } }]) },
   { name: "Bank account", description: "A masked field for a sensitive account value.", payload: template("Bank account", "🏦", ["bank"], "bank", [{ type: "field", data: { label: "Account", value: "", secret: true } }]) },
   { name: "API credential", description: "A masked API key field with an API tag.", payload: template("API credential", "🔑", ["api"], "api", [{ type: "field", data: { label: "API key", value: "", secret: true } }]) },
+  {
+    name: "Subscriptions",
+    description: "Track recurring Gmail & service subscriptions with live spend totals.",
+    payload: {
+      title: "Subscriptions",
+      icon: "💳",
+      cover_color: null,
+      tags: ["subscriptions", "billing"],
+      sort_key: "a0",
+      template_id: "subscriptions",
+      content: {
+        type: "doc",
+        content: [
+          { type: "subscriptionTable", attrs: { rows: [] } },
+          { type: "paragraph" }
+        ]
+      },
+      blocks: [],
+      schema_version: 2
+    }
+  },
   { name: "Blank page", description: "Start with a clean continuous document.", payload: template("Untitled", null, [], null, []) }
 ];

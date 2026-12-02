@@ -4062,3 +4062,551 @@ dialog::backdrop {
     outline: 2px solid Highlight;
   }
 }
+
+/* ==========================================================================
+   12. Subscriptions Tracker Block & Gmail Scanner Modal
+   ========================================================================== */
+.subs-block {
+  margin: 14px 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-raised);
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+  container: subs-block / inline-size;
+}
+
+.subs-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.subs-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 660;
+}
+
+.subs-header p {
+  margin: 2px 0 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.subs-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.subs-scan-btn,
+.subs-add-btn {
+  min-block-size: max(34px, var(--target-size));
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.subs-scan-btn {
+  border: 1px solid var(--ui-accent);
+  background: var(--ui-accent);
+  color: #ffffff;
+}
+
+.subs-scan-btn:hover {
+  filter: brightness(0.95);
+}
+
+.subs-add-btn {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+}
+
+.subs-add-btn:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.subs-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@container subs-block (inline-size < 600px) {
+  .subs-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.subs-stat {
+  border: 1px solid var(--ui-border);
+  border-radius: 9px;
+  background: var(--ui-panel);
+  padding: 10px 12px;
+  display: grid;
+  gap: 3px;
+}
+
+.subs-stat span {
+  color: var(--ui-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.subs-stat strong {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.subs-stat.warn {
+  border-color: #d97706;
+}
+
+.subs-stat.warn strong {
+  color: #d97706;
+}
+
+.subs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.subs-filters input {
+  flex: 2 1 180px;
+  min-width: 0;
+}
+
+.subs-filters select {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.subs-filters input,
+.subs-filters select {
+  min-block-size: max(34px, var(--target-size));
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.subs-empty {
+  border: 1px dashed var(--ui-border);
+  border-radius: 9px;
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.subs-list {
+  display: grid;
+  gap: 8px;
+}
+
+.subs-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.3fr) minmax(140px, 1.3fr) minmax(120px, 1fr) 105px 140px 105px minmax(140px, 1.3fr) auto;
+  gap: 8px;
+  align-items: end;
+  border: 1px solid var(--ui-border);
+  border-radius: 9px;
+  background: var(--ui-panel);
+  padding: 10px;
+}
+
+.subs-row.status-cancelled {
+  opacity: 0.68;
+}
+
+@container subs-block (inline-size < 980px) {
+  .subs-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .subs-notes {
+    grid-column: span 2;
+  }
+}
+
+@container subs-block (inline-size < 540px) {
+  .subs-row {
+    grid-template-columns: 1fr;
+  }
+  .subs-notes {
+    grid-column: auto;
+  }
+}
+
+.subs-cell {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.subs-cell label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ui-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.subs-cell input,
+.subs-cell select {
+  width: 100%;
+  min-width: 0;
+  min-block-size: max(32px, var(--target-size));
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.subs-cost-pair {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 4px;
+}
+
+.subs-notes-pair {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.subs-notes-pair a {
+  flex: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-raised);
+  color: var(--ui-accent);
+  padding: 5px 8px;
+  font-size: 11px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.subs-due-pill {
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.subs-due-pill.soon {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.subs-due-pill.overdue {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.subs-due-pill.ok {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.subs-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-block-size: max(32px, var(--target-size));
+}
+
+.subs-autorenew {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.subs-autorenew input {
+  accent-color: var(--ui-accent);
+}
+
+.subs-remove {
+  min-inline-size: max(28px, var(--target-size));
+  min-block-size: max(28px, var(--target-size));
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+.subs-remove:hover {
+  border-color: #c84b36;
+  color: #c84b36;
+}
+
+/* Gmail Scanner Modal */
+.scanner-dialog {
+  width: min(760px, calc(100dvw - 20px));
+}
+
+.scanner-dialog-body {
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+
+.scanner-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scanner-close-x {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  font-size: 18px;
+}
+
+.scanner-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 8px;
+}
+
+.scanner-tabs button {
+  min-block-size: max(32px, var(--target-size));
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.scanner-tabs button.active {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.scanner-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.scanner-field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px;
+}
+
+@media (max-width: 580px) {
+  .scanner-field-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.scanner-panel select,
+.scanner-panel textarea {
+  width: 100%;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.scanner-setup-guide {
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-panel);
+  padding: 9px 12px;
+  font-size: 12px;
+}
+
+.scanner-setup-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.scanner-setup-guide ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+  color: var(--ui-muted);
+}
+
+.scanner-uri-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.scanner-uri-row code {
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-raised);
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.scanner-uri-row button {
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.scanner-run-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scanner-run-row .settings-primary {
+  flex: 1 1 200px;
+  margin-top: 0;
+}
+
+.scanner-results {
+  display: grid;
+  gap: 8px;
+}
+
+.scanner-results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.scanner-results-head > div {
+  display: flex;
+  gap: 6px;
+}
+
+.scanner-results-head button {
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.scanner-results-list {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.scanner-candidate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: center;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-panel);
+  padding: 9px;
+}
+
+.scanner-candidate.selected {
+  border-color: var(--ui-accent);
+}
+
+.scanner-candidate input[type="checkbox"] {
+  accent-color: var(--ui-accent);
+  width: 16px;
+  height: 16px;
+}
+
+.scanner-candidate-fields {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.3fr) 72px 68px 92px 92px 125px;
+  gap: 6px;
+}
+
+@media (max-width: 680px) {
+  .scanner-candidate-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.scanner-candidate-fields input,
+.scanner-candidate-fields select {
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.scanner-candidate-meta {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scanner-candidate-meta small {
+  color: var(--ui-muted);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scanner-badge {
+  flex: none;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.scanner-badge.new {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.scanner-badge.existing {
+  background: #e2e8f0;
+  color: #334155;
+}
