@@ -3,8 +3,14 @@ import { extractEnvironmentBlocks } from "@vault-tree/crypto";
 import { useTreeStore } from "../store/tree";
 
 function envRows(document: Parameters<typeof extractEnvironmentBlocks>[0]): Record<string, string> {
-  const first = extractEnvironmentBlocks(document)[0];
-  return Object.fromEntries((first?.rows ?? []).map((row) => [row.key, row.value]));
+  const blocks = extractEnvironmentBlocks(document);
+  const merged: Record<string, string> = {};
+  for (const block of blocks) {
+    for (const row of block.rows) {
+      if (row.key) merged[row.key] = row.value;
+    }
+  }
+  return merged;
 }
 
 export function EnvDiff() {
@@ -14,6 +20,9 @@ export function EnvDiff() {
   );
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
+  const [expanded, setExpanded] = useState(false);
+
+  if (envPages.length < 2) return null;
 
   const diff = (left && right) ? (() => {
     const leftPayload = tree.payloads.get(left);
@@ -27,14 +36,39 @@ export function EnvDiff() {
     }));
   })() : [];
 
+  const changes = diff.filter((item) => item.state !== "same");
+
   return (
     <section className="env-diff">
-      <h3>Environment diff</h3>
-      <div className="diff-selects">
-        <select value={left} onChange={(event) => setLeft(event.target.value)}><option value="">Select A</option>{envPages.map((row) => <option key={row.id} value={row.id}>{tree.payloads.get(row.id)?.title}</option>)}</select>
-        <select value={right} onChange={(event) => setRight(event.target.value)}><option value="">Select B</option>{envPages.map((row) => <option key={row.id} value={row.id}>{tree.payloads.get(row.id)?.title}</option>)}</select>
+      <div className="env-diff-header">
+        <h3>Environment diff</h3>
+        <button type="button" className="env-diff-toggle" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Hide" : `Compare (${envPages.length} env pages)`}
+        </button>
       </div>
-      {diff.filter((item) => item.state !== "same").map((item) => <div key={item.key} className={`diff-row ${item.state}`}><strong>{item.key}</strong><span>{item.state}</span></div>)}
+      {expanded && (
+        <>
+          <div className="diff-selects">
+            <select aria-label="First environment page" value={left} onChange={(event) => setLeft(event.target.value)}>
+              <option value="">Select page A…</option>
+              {envPages.map((row) => <option key={row.id} value={row.id}>{tree.payloads.get(row.id)?.title || "Untitled"}</option>)}
+            </select>
+            <select aria-label="Second environment page" value={right} onChange={(event) => setRight(event.target.value)}>
+              <option value="">Select page B…</option>
+              {envPages.map((row) => <option key={row.id} value={row.id}>{tree.payloads.get(row.id)?.title || "Untitled"}</option>)}
+            </select>
+          </div>
+          {left && right && changes.length === 0 && (
+            <p className="env-diff-empty">No differences between these environment blocks.</p>
+          )}
+          {changes.map((item) => (
+            <div key={item.key} className={`diff-row ${item.state}`}>
+              <strong>{item.key}</strong>
+              <span>{item.state}</span>
+            </div>
+          ))}
+        </>
+      )}
     </section>
   );
 }

@@ -14,7 +14,8 @@ import {
   migratePagePayload,
   extractDocumentText,
   extractEnvironmentBlocks,
-  extractDocumentFields
+  extractDocumentFields,
+  collectPageLinks
 } from "../src/index.js";
 
 const payload = {
@@ -188,5 +189,27 @@ describe("Vault crypto", () => {
     expect(extractEnvironmentBlocks(document)[0].rows[1]).toEqual({ key: "API_KEY", value: "private", secret: true });
     expect(extractDocumentFields(document)[0]).toEqual({ label: "Token", value: "", secret: true, kind: "secretField" });
     expect(extractDocumentFields(document, true)[0].value).toBe("private");
+  });
+
+  it("migrates callout, toggle, and math blocks and collects nested page links", () => {
+    const blocks = [
+      { id: "a0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "callout", data: { icon: "⚠️", text: "Rotate keys quarterly" } },
+      { id: "b0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "toggle", data: { title: "Backup steps", text: "Verify checksum" } },
+      { id: "c0c54e3a-e4cf-4be5-b62e-cf5c4bdc63ad", type: "math", data: { expression: "2^256" } }
+    ];
+    const migrated = migratePagePayload({ title: "Rich", schema_version: 1, blocks });
+    expect(migrated.content.content.map((node) => node.type)).toEqual(["callout", "toggle", "mathBlock", "paragraph"]);
+    expect(extractDocumentText(migrated.content)).toContain("Rotate keys quarterly");
+    expect(extractDocumentText(migrated.content)).toContain("Backup steps");
+    expect(extractDocumentText(migrated.content)).toContain("2^256");
+
+    const nestedDoc = {
+      type: "doc" as const,
+      content: [
+        { type: "toggle", attrs: { title: "Links", open: true }, content: [{ type: "pageLink", attrs: { pageId: "p-1" } }] },
+        { type: "pageLink", attrs: { pageId: "p-2" } }
+      ]
+    };
+    expect(collectPageLinks(nestedDoc)).toEqual(["p-1", "p-2"]);
   });
 });

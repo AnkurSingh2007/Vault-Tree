@@ -51,9 +51,28 @@ export function extractDocumentText(document: DocumentNode, includeSecrets = fal
       if (!includeSecrets && attrs.secret) return [typeof attrs.label === "string" ? attrs.label : ""];
       return [typeof attrs.label === "string" ? attrs.label : "", typeof attrs.value === "string" ? attrs.value : ""];
     }
+    if (node.type === "toggle") {
+      return [typeof attrs.title === "string" ? attrs.title : "", ...childrenOf(node).flatMap(visit)];
+    }
+    if (node.type === "mathBlock") {
+      return [typeof attrs.expression === "string" ? attrs.expression : ""];
+    }
     return [node.text ?? "", ...childrenOf(node).flatMap(visit)];
   }
   return visit(document).filter(Boolean).join(" ");
+}
+
+/**
+ * Recursively collects referenced page IDs from `pageLink` nodes anywhere in a document.
+ */
+export function collectPageLinks(document: DocumentNode): string[] {
+  const ids = new Set<string>();
+  walk(document, (node) => {
+    if (node.type === "pageLink" && typeof node.attrs?.pageId === "string" && node.attrs.pageId) {
+      ids.add(node.attrs.pageId);
+    }
+  });
+  return [...ids];
 }
 
 export function extractEnvironmentBlocks(document: DocumentNode): EnvironmentBlock[] {

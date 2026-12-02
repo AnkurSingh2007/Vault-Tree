@@ -92,6 +92,20 @@ function blockToNode(block: PageBlock): DocumentNode[] {
     case "email":
     case "date":
       return [{ type: "property", attrs: { kind: block.type, label: text(data.label), value: text(data.value), secret: false } }];
+    case "callout":
+      return [{
+        type: "callout",
+        attrs: { icon: text(data.icon) || "💡", tone: text(data.tone) || "neutral" },
+        content: [paragraph(value)]
+      }];
+    case "toggle":
+      return [{
+        type: "toggle",
+        attrs: { title: text(data.title) || "Toggle heading", open: false },
+        content: [paragraph(text(data.text))]
+      }];
+    case "math":
+      return [{ type: "mathBlock", attrs: { expression: text(data.expression) || value } }];
     default:
       return [paragraph(value || text(data.title) || text(data.expression) || block.type)];
   }

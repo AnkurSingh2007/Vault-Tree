@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { starterTemplates } from "../lib/templates";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
@@ -8,15 +8,35 @@ export function TemplatesMenu() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const vault = useVaultStore();
   const tree = useTreeStore();
   const selectedId = tree.selectedId;
+
   const savedTemplates = useMemo(() => tree.rows.flatMap((row) => {
     const payload = tree.payloads.get(row.id);
     return payload?.template_id && payload.title.startsWith("Template:")
       ? [{ id: row.id, name: payload.title.replace(/^Template:\s*/, ""), payload }]
       : [];
   }), [tree.payloads, tree.rows]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   async function createFrom(id: string) {
     if (!vault.dek || !vault.userId || busy) return;
@@ -63,13 +83,15 @@ export function TemplatesMenu() {
   }
 
   return (
-    <div className="templates-control">
-      <button onClick={() => setOpen((value) => !value)}>Templates</button>
+    <div className="templates-control" ref={containerRef}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        Templates
+      </button>
       {open && (
         <div className="templates-menu" role="menu" aria-label="Page templates">
           <strong className="templates-menu-heading">Starter templates</strong>
           {starterTemplates.map((template) => (
-            <button key={template.name} role="menuitem" disabled={busy} onClick={() => void createFrom(template.name)}>
+            <button key={template.name} type="button" role="menuitem" disabled={busy} onClick={() => void createFrom(template.name)}>
               <strong>{template.name}</strong><small>{template.description}</small>
             </button>
           ))}
@@ -78,7 +100,7 @@ export function TemplatesMenu() {
               <hr />
               <strong className="templates-menu-heading">Saved templates</strong>
               {savedTemplates.map((template) => (
-                <button key={template.id} role="menuitem" disabled={busy} onClick={() => void createFrom(`saved:${template.id}`)}>
+                <button key={template.id} type="button" role="menuitem" disabled={busy} onClick={() => void createFrom(`saved:${template.id}`)}>
                   <strong>{template.name}</strong><small>Your encrypted page template</small>
                 </button>
               ))}
@@ -86,7 +108,7 @@ export function TemplatesMenu() {
           )}
           {error && <p className="templates-menu-error" role="alert">{error}</p>}
           <hr />
-          <button disabled={!selectedId || busy} onClick={() => void saveCurrent()}>
+          <button type="button" role="menuitem" disabled={!selectedId || busy} onClick={() => void saveCurrent()}>
             <strong>{busy ? "Working…" : "Save current as template"}</strong>
             <small>Saved encrypted in your page tree.</small>
           </button>

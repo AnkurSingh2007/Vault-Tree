@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useThemeStore, THEME_TOKENS, type ThemeName } from "../store/theme";
 
 const choices: Array<{ value: ThemeName; label: string; icon: string }> = [
@@ -17,10 +17,29 @@ export function ThemeSwitcher() {
   const setAppearance = useThemeStore((state) => state.setAppearance);
   const resetAppearance = useThemeStore((state) => state.resetAppearance);
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const themeTokens = THEME_TOKENS[theme];
 
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="theme-switcher">
+    <div className="theme-switcher" ref={containerRef}>
       <button
         className="theme-trigger"
         type="button"
@@ -31,7 +50,7 @@ export function ThemeSwitcher() {
       >
         <span aria-hidden="true">{choices.find((choice) => choice.value === theme)?.icon}</span>
         <span className="theme-trigger-label">{choices.find((choice) => choice.value === theme)?.label}</span>
-        <span className="theme-chevron">⌄</span>
+        <span className="theme-chevron" aria-hidden="true">⌄</span>
       </button>
       {open && (
         <section className="theme-menu appearance-panel" role="dialog" aria-label="Appearance controls">
@@ -65,14 +84,14 @@ export function ThemeSwitcher() {
             <label><span>Border</span><input type="color" value={appearance.border ?? themeTokens.border} onChange={(event) => setAppearance({ border: event.target.value })} /></label>
           </fieldset>
           <label className="appearance-control appearance-range">
-            <span>Page zoom <output>{Math.round(appearance.zoom * 100)}%</output></span>
+            <span>Editor scale <output>{Math.round(appearance.zoom * 100)}%</output></span>
             <input
               type="range"
               min="90"
               max="130"
               step="5"
               value={Math.round(appearance.zoom * 100)}
-              aria-label="Page zoom"
+              aria-label="Editor scale"
               onChange={(event) => setAppearance({ zoom: Number(event.target.value) / 100 })}
             />
           </label>

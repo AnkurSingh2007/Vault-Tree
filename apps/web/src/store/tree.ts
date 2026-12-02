@@ -7,9 +7,11 @@ interface TreeState {
   payloads: Map<string, PagePayload>;
   expanded: Set<string>;
   selectedId: string | null;
+  recentIds: string[];
   setData: (rows: NodeRow[], payloads: Map<string, PagePayload>) => void;
   setSelected: (id: string | null) => void;
   toggleExpanded: (id: string) => void;
+  expandAncestors: (id: string) => void;
   upsertRow: (row: NodeRow, payload: PagePayload) => void;
   removeRows: (ids: Set<string>) => void;
 }
@@ -19,12 +21,52 @@ export const useTreeStore = create<TreeState>((set, get) => ({
   payloads: new Map(),
   expanded: new Set(),
   selectedId: null,
-  setData: (rows, payloads) => set({ rows, payloads }),
-  setSelected: (id) => set({ selectedId: id }),
+  recentIds: [],
+  setData: (rows, payloads) => {
+    const validIds = new Set(rows.map((row) => row.id));
+    set((state) => ({
+      rows,
+      payloads,
+      selectedId: state.selectedId && validIds.has(state.selectedId) ? state.selectedId : (rows[0]?.id ?? null),
+      recentIds: state.recentIds.filter((id) => validIds.has(id))
+    }));
+  },
+  setSelected: (id) => {
+    if (!id) {
+      set({ selectedId: null });
+      return;
+    }
+    const { rows, expanded, recentIds } = get();
+    const nextExpanded = new Set(expanded);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    let cursor = byId.get(id)?.parent_id ?? null;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      nextExpanded.add(cursor);
+      cursor = byId.get(cursor)?.parent_id ?? null;
+    }
+    const nextRecent = [id, ...recentIds.filter((item) => item !== id)].slice(0, 12);
+    set({ selectedId: id, expanded: nextExpanded, recentIds: nextRecent });
+  },
   toggleExpanded: (id) => {
     const expanded = new Set(get().expanded);
-    expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+    if (expanded.has(id)) expanded.delete(id);
+    else expanded.add(id);
     set({ expanded });
+  },
+  expandAncestors: (id) => {
+    const { rows, expanded } = get();
+    const nextExpanded = new Set(expanded);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    let cursor = byId.get(id)?.parent_id ?? null;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      nextExpanded.add(cursor);
+      cursor = byId.get(cursor)?.parent_id ?? null;
+    }
+    set({ expanded: nextExpanded });
   },
   upsertRow: (row, payload) => {
     const rows = get().rows.filter((item) => item.id !== row.id);
@@ -36,9 +78,11 @@ export const useTreeStore = create<TreeState>((set, get) => ({
   removeRows: (ids) => {
     const payloads = new Map(get().payloads);
     ids.forEach((id) => payloads.delete(id));
-    set({
-      rows: get().rows.filter((row) => !ids.has(row.id)),
-      payloads
-    });
+    set((state) => ({
+      rows: state.rows.filter((row) => !ids.has(row.id)),
+      payloads,
+      selectedId: state.selectedId && ids.has(state.selectedId) ? null : state.selectedId,
+      recentIds: state.recentIds.filter((id) => !ids.has(id))
+    }));
   }
 }));

@@ -84,6 +84,8 @@ export function SecurityKeysSettings({
   const [rollbackCredential, setRollbackCredential] = useState("");
   const [deviceUnlockSecret, setDeviceUnlockSecret] = useState("");
   const [deviceUnlockEnabled, setDeviceUnlockEnabled] = useState(false);
+  const [idleMinutes, setIdleMinutes] = useState(() => Number(localStorage.getItem("vault-tree.idle-minutes") ?? "15") || 15);
+  const [lockOnHide, setLockOnHide] = useState(() => localStorage.getItem("vault-tree.lock-on-hide") === "true");
   const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [eventsError, setEventsError] = useState("");
   const [error, setError] = useState("");
@@ -545,6 +547,43 @@ export function SecurityKeysSettings({
           </form>
         )}
       </div>
+
+      <section className="settings-card device-unlock-card">
+        <h2>Auto-lock &amp; session safety</h2>
+        <p>Control how quickly Vault Tree locks when idle or when you switch to another app or tab.</p>
+        <div className="session-lock-controls">
+          <label>
+            Idle auto-lock timeout
+            <select
+              value={idleMinutes}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setIdleMinutes(next);
+                localStorage.setItem("vault-tree.idle-minutes", String(next));
+                window.dispatchEvent(new Event("vault-tree:lock-settings-changed"));
+              }}
+            >
+              <option value={5}>5 minutes</option>
+              <option value={15}>15 minutes (recommended)</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>60 minutes</option>
+            </select>
+          </label>
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={lockOnHide}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setLockOnHide(checked);
+                localStorage.setItem("vault-tree.lock-on-hide", String(checked));
+                window.dispatchEvent(new Event("vault-tree:lock-settings-changed"));
+              }}
+            />
+            Lock immediately when switching tabs or minimizing the app
+          </label>
+        </div>
+      </section>
 
       <section className="settings-card device-unlock-card">
         <h2>Device unlock</h2>

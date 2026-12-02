@@ -1,4 +1,4 @@
-import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { PagePayload } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
@@ -14,16 +14,75 @@ import {
 } from "../lib/nodes";
 import { clearSecret } from "../lib/sessionSecret";
 
-export function TreeSidebar() {
+type SidebarTab = "pages" | "favorites" | "recents";
+
+interface TreeSidebarProps {
+  drawerOpen: boolean;
+  onCloseDrawer: () => void;
+  desktopCollapsed: boolean;
+  onToggleDesktopCollapse: () => void;
+  drawerTriggerRef: React.RefObject<HTMLButtonElement | null>;
+}
+
+function flushEditorSaves(): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    }, 3000);
+    window.dispatchEvent(new CustomEvent("vault-tree:flush-pending-save", {
+      detail: {
+        resolve: () => {
+          if (!settled) {
+            settled = true;
+            window.clearTimeout(timer);
+            resolve();
+          }
+        },
+        reject: () => {
+          if (!settled) {
+            settled = true;
+            window.clearTimeout(timer);
+            resolve();
+          }
+        }
+      }
+    }));
+  });
+}
+
+export function TreeSidebar({
+  drawerOpen,
+  onCloseDrawer,
+  desktopCollapsed,
+  onToggleDesktopCollapse,
+  drawerTriggerRef
+}: TreeSidebarProps) {
   const dek = useVaultStore((state) => state.dek);
   const userId = useVaultStore((state) => state.userId);
   const tree = useTreeStore();
+  const [activeTab, setActiveTab] = useState<SidebarTab>("pages");
+  const [filterText, setFilterText] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [moveTargetId, setMoveTargetId] = useState<string | null>(null);
+  const [moveSearch, setMoveSearch] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ id: string; x: number; y: number } | null>(null);
   const [undo, setUndo] = useState<{ ids: Set<string>; rows: NodeRow[]; payloads: Map<string, PagePayload> } | null>(null);
+  const [isMobileLayout, setIsMobileLayout] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 899px)").matches : false
+  );
+
   const deleteTimer = useRef<number | null>(null);
   const deletePopoverRef = useRef<HTMLDivElement | null>(null);
+  const moveDialogRef = useRef<HTMLDialogElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const nodesQuery = useQuery({
     queryKey: ["nodes", userId],
@@ -48,10 +107,136 @@ export function TreeSidebar() {
   }, [dek, nodesQuery.data]);
 
   useEffect(() => {
+    const mq = window.matchMedia("(max-width: 899px)");
+    const update = () => {
+      setIsMobileLayout(mq.matches);
+      if (!mq.matches && drawerOpen) onCloseDrawer();
+    };
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [drawerOpen, onCloseDrawer]);
+
+  // Mobile navigation-drawer lifecycle (popover="manual" + inert background + Escape + focus return)
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    const scroller = scrollerRef.current;
+    const sheet = sheetRef.current;
+    const mainShell = document.getElementById("workspace-main-shell");
+    const topbar = document.getElementById("workspace-topbar");
+
+    if (!drawer || !isMobileLayout) {
+      if (mainShell) mainShell.inert = false;
+      if (topbar) topbar.inert = false;
+      if (drawer && "hidePopover" in drawer) {
+        try {
+          if (drawer.matches(":popover-open")) drawer.hidePopover();
+        } catch {
+          // Ignore when not open.
+        }
+      }
+      return;
+    }
+
+    if (drawerOpen) {
+      if ("showPopover" in drawer) {
+        try {
+          if (!drawer.matches(":popover-open")) drawer.showPopover();
+        } catch {
+          // Fallback to fixed overlay styling handled by CSS class.
+        }
+      }
+      if (mainShell) mainShell.inert = true;
+      if (topbar) topbar.inert = true;
+      drawer.setAttribute("aria-modal", "true");
+
+      if (scroller && !CSS.supports("scroll-initial-target", "nearest")) {
+        scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" as ScrollBehavior });
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            scroller.scrollTo({ left: 0, behavior: "auto" });
+          });
+        });
+      } else {
+        scroller?.scrollTo({ left: 0, behavior: "auto" });
+      }
+      closeButtonRef.current?.focus({ preventScroll: true });
+    } else {
+      if (mainShell) mainShell.inert = false;
+      if (topbar) topbar.inert = false;
+      drawer.removeAttribute("aria-modal");
+      if ("hidePopover" in drawer) {
+        try {
+          if (drawer.matches(":popover-open")) drawer.hidePopover();
+        } catch {
+          // Ignore.
+        }
+      }
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && drawerOpen) {
+        event.preventDefault();
+        onCloseDrawer();
+        drawerTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    let cleanupScroll: (() => void) | undefined;
+    if (scroller && sheet && !CSS.supports("animation-timeline: scroll()")) {
+      const onScroll = () => {
+        const width = sheet.offsetWidth || 1;
+        const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / width));
+        drawer.style.setProperty("--drawer-backdrop", String(ratio));
+      };
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      cleanupScroll = () => scroller.removeEventListener("scroll", onScroll);
+    }
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      cleanupScroll?.();
+    };
+  }, [drawerOpen, isMobileLayout, onCloseDrawer, drawerTriggerRef]);
+
+  // IntersectionObserver for swipe-away close on mobile drawer
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    const sheet = sheetRef.current;
+    if (!drawer || !sheet || !isMobileLayout || !drawerOpen) return;
+
+    const visibleThreshold = 1 / Math.max(320, window.innerWidth);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        if (entry.intersectionRatio < visibleThreshold) {
+          onCloseDrawer();
+          drawerTriggerRef.current?.focus();
+        }
+      },
+      { root: drawer, threshold: [visibleThreshold, 1] }
+    );
+    const timer = window.setTimeout(() => observer.observe(sheet), 220);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [drawerOpen, isMobileLayout, onCloseDrawer, drawerTriggerRef]);
+
+  useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [menu]);
 
   useEffect(() => {
@@ -73,6 +258,13 @@ export function TreeSidebar() {
     };
   }, [deleteConfirmation]);
 
+  useEffect(() => {
+    const dialog = moveDialogRef.current;
+    if (!dialog) return;
+    if (moveTargetId && !dialog.open) dialog.showModal();
+    else if (!moveTargetId && dialog.open) dialog.close();
+  }, [moveTargetId]);
+
   const children = useMemo(() => {
     const result = new Map<string | null, NodeRow[]>();
     for (const row of tree.rows) {
@@ -88,6 +280,27 @@ export function TreeSidebar() {
     }
     return result;
   }, [tree.rows, tree.payloads]);
+
+  const favoriteRows = useMemo(() =>
+    tree.rows.filter((row) => tree.payloads.get(row.id)?.favorite === true),
+  [tree.rows, tree.payloads]);
+
+  const recentRows = useMemo(() =>
+    tree.recentIds
+      .map((id) => tree.rows.find((row) => row.id === id))
+      .filter((row): row is NodeRow => Boolean(row)),
+  [tree.recentIds, tree.rows]);
+
+  const filteredFlatRows = useMemo(() => {
+    const needle = filterText.trim().toLowerCase();
+    if (!needle) return null;
+    return tree.rows.filter((row) => {
+      const payload = tree.payloads.get(row.id);
+      if (!payload) return false;
+      return payload.title.toLowerCase().includes(needle)
+        || payload.tags.some((tag) => tag.toLowerCase().includes(needle));
+    });
+  }, [filterText, tree.rows, tree.payloads]);
 
   function descendants(rootId: string): Set<string> {
     const ids = new Set<string>([rootId]);
@@ -108,26 +321,42 @@ export function TreeSidebar() {
     return descendants(candidateId).has(parentId);
   }
 
+  function selectPage(id: string) {
+    tree.setSelected(id);
+    if (isMobileLayout) onCloseDrawer();
+  }
+
   async function addChild(parentId: string | null) {
     if (!dek || !userId) return;
     const row = await createNode(dek, userId, parentId, defaultPayload());
     const payload = tree.payloads.get(row.id) ?? defaultPayload();
     tree.upsertRow(row, payload);
-    tree.setSelected(row.id);
+    selectPage(row.id);
   }
 
   async function rename(id: string, title: string) {
     if (!dek) return;
     const row = tree.rows.find((item) => item.id === id);
     const payload = tree.payloads.get(id);
-    if (!row || !payload || payload.title === title) return;
-    const next = { ...payload, title };
+    const trimmed = title.trim() || "Untitled";
+    if (!row || !payload || payload.title === trimmed) return;
+    const next = { ...payload, title: trimmed };
+    const updated = await updateNode(dek, row, next);
+    tree.upsertRow(updated, next);
+  }
+
+  async function toggleFavorite(id: string) {
+    if (!dek) return;
+    const row = tree.rows.find((item) => item.id === id);
+    const payload = tree.payloads.get(id);
+    if (!row || !payload) return;
+    const next = { ...payload, favorite: !payload.favorite };
     const updated = await updateNode(dek, row, next);
     tree.upsertRow(updated, next);
   }
 
   async function moveTo(id: string, parentId: string | null) {
-    if (!dek) return;
+    if (!dek || id === parentId) return;
     if (parentId && isDescendant(parentId, id)) return;
     const row = tree.rows.find((item) => item.id === id);
     const payload = tree.payloads.get(id);
@@ -136,6 +365,7 @@ export function TreeSidebar() {
     const nextPayload = { ...payload, sort_key: "a0" };
     const updated = await updateNode(dek, nextRow, nextPayload);
     tree.upsertRow(updated, nextPayload);
+    tree.expandAncestors(id);
   }
 
   function requestDelete(id: string, x: number, y: number) {
@@ -180,58 +410,140 @@ export function TreeSidebar() {
     const source = tree.rows.find((row) => row.id === id);
     const payload = tree.payloads.get(id);
     if (!source || !payload) return;
-    const copy = await createNode(dek, userId, source.parent_id, {
-      ...payload,
-      title: `${payload.title} copy`
-    });
-    tree.upsertRow(copy, { ...payload, title: `${payload.title} copy` });
+    const nextPayload = { ...structuredClone(payload), title: `${payload.title} copy` };
+    const copy = await createNode(dek, userId, source.parent_id, nextPayload);
+    tree.upsertRow(copy, nextPayload);
+    selectPage(copy.id);
   }
 
-  function openMenu(event: MouseEvent, id: string) {
+  function openMenuAt(x: number, y: number, id: string) {
+    const menuWidth = 176;
+    const menuHeight = 220;
+    const clampedX = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
+    const clampedY = Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8));
+    setMenu({ x: clampedX, y: clampedY, id });
+  }
+
+  function openMenu(event: ReactMouseEvent, id: string) {
     event.preventDefault();
-    setMenu({ x: event.clientX, y: event.clientY, id });
+    event.stopPropagation();
+    openMenuAt(event.clientX, event.clientY, id);
+  }
+
+  async function handleLockVault() {
+    await flushEditorSaves();
+    clearSecret();
+    useVaultStore.getState().lock();
+  }
+
+  function renderFlatList(rows: NodeRow[], emptyText: string) {
+    if (rows.length === 0) return <p className="tree-empty">{emptyText}</p>;
+    return rows.map((row) => {
+      const payload = tree.payloads.get(row.id);
+      return (
+        <div
+          key={row.id}
+          className={`tree-row ${tree.selectedId === row.id ? "selected" : ""}`}
+          onClick={() => selectPage(row.id)}
+          onContextMenu={(event) => openMenu(event, row.id)}
+        >
+          <span className="row-title">{payload?.icon ?? "📄"} {payload?.title || "Untitled"}</span>
+          <button
+            type="button"
+            className="row-more"
+            aria-label={`Actions for ${payload?.title ?? "page"}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              openMenuAt(rect.right - 160, rect.bottom + 4, row.id);
+            }}
+          >
+            ⋯
+          </button>
+        </div>
+      );
+    });
   }
 
   function renderRows(parentId: string | null, depth = 0) {
-    return (children.get(parentId) ?? []).map((row) => {
+    const items = children.get(parentId) ?? [];
+    if (depth === 0 && items.length === 0) {
+      return <p className="tree-empty">No pages yet. Click + to create your first page.</p>;
+    }
+    return items.map((row) => {
       const payload = tree.payloads.get(row.id);
       const title = payload?.title ?? "Decrypting...";
       const hasChildren = Boolean(children.get(row.id)?.length);
       const expanded = tree.expanded.has(row.id);
       return (
-        <div key={row.id}>
+        <div key={row.id} role="treeitem" aria-expanded={hasChildren ? expanded : undefined}>
           <div
             className={`tree-row ${tree.selectedId === row.id ? "selected" : ""}`}
-            style={{ paddingLeft: 8 + depth * 14 }}
+            style={{ paddingLeft: 8 + Math.min(depth, 6) * 14 }}
             draggable
             onDragStart={(event) => event.dataTransfer.setData("text/plain", row.id)}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
-              event.preventDefault(); void moveTo(event.dataTransfer.getData("text/plain"), row.id);
+              event.preventDefault();
+              event.stopPropagation();
+              const dragged = event.dataTransfer.getData("text/plain");
+              if (dragged) void moveTo(dragged, row.id);
             }}
             onContextMenu={(event) => openMenu(event, row.id)}
-            onClick={() => tree.setSelected(row.id)}
+            onClick={() => selectPage(row.id)}
           >
             <button
+              type="button"
               className="expand"
+              aria-label={hasChildren ? (expanded ? "Collapse subpages" : "Expand subpages") : "Page"}
               onClick={(event) => {
                 event.stopPropagation();
-                tree.toggleExpanded(row.id);
+                if (hasChildren) tree.toggleExpanded(row.id);
               }}
-            >{hasChildren ? (expanded ? "▾" : "▸") : "·"}</button>
+            >
+              {hasChildren ? (expanded ? "▾" : "▸") : "·"}
+            </button>
             {renaming === row.id ? (
               <input
                 className="inline-title"
                 defaultValue={title}
                 autoFocus
+                onClick={(event) => event.stopPropagation()}
                 onBlur={(event) => { setRenaming(null); void rename(row.id, event.target.value); }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.currentTarget.blur();
                   if (event.key === "Escape") setRenaming(null);
                 }}
               />
-            ) : <span className="row-title">{payload?.icon ?? "📄"} {title}</span>}
-            <button className="row-add" onClick={(event) => { event.stopPropagation(); void addChild(row.id); }}>＋</button>
+            ) : (
+              <span className="row-title">
+                {payload?.icon ?? "📄"} {title}
+              </span>
+            )}
+            <div className="row-hover-actions">
+              <button
+                type="button"
+                className="row-add"
+                aria-label={`Add subpage under ${title}`}
+                title="Add subpage"
+                onClick={(event) => { event.stopPropagation(); void addChild(row.id); }}
+              >
+                ＋
+              </button>
+              <button
+                type="button"
+                className="row-more"
+                aria-label={`More actions for ${title}`}
+                title="Page actions"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  openMenuAt(rect.right - 160, rect.bottom + 4, row.id);
+                }}
+              >
+                ⋯
+              </button>
+            </div>
           </div>
           {expanded && renderRows(row.id, depth + 1)}
         </div>
@@ -239,44 +551,185 @@ export function TreeSidebar() {
     });
   }
 
-  return (
-    <aside
-      className="sidebar"
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => { event.preventDefault(); void moveTo(event.dataTransfer.getData("text/plain"), null); }}
-    >
+  const moveCandidates = useMemo(() => {
+    if (!moveTargetId) return [];
+    const blocked = descendants(moveTargetId);
+    const needle = moveSearch.trim().toLowerCase();
+    return tree.rows.filter((row) => {
+      if (blocked.has(row.id)) return false;
+      const title = tree.payloads.get(row.id)?.title ?? "Untitled";
+      return !needle || title.toLowerCase().includes(needle);
+    });
+  }, [moveTargetId, moveSearch, tree.rows, tree.payloads]);
+
+  const sidebarContent = (
+    <>
       <div className="sidebar-header">
         <span className="section-caption">WORKSPACE</span>
-        <button className="sidebar-add" aria-label="Add page" onClick={() => void addChild(null)}>＋</button>
+        <div className="sidebar-header-actions">
+          <button
+            type="button"
+            className="sidebar-add"
+            aria-label="New root page"
+            title="New page"
+            onClick={() => void addChild(null)}
+          >
+            ＋
+          </button>
+          {isMobileLayout ? (
+            <button
+              ref={closeButtonRef}
+              type="button"
+              className="sidebar-close-btn"
+              aria-label="Close navigation menu"
+              onClick={() => {
+                onCloseDrawer();
+                drawerTriggerRef.current?.focus();
+              }}
+            >
+              ✕
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar (Ctrl/Cmd+\)"
+              onClick={onToggleDesktopCollapse}
+            >
+              ‹
+            </button>
+          )}
+        </div>
       </div>
-      <div className="sidebar-nav">
-        <button className="sidebar-nav-item"><span>⌂</span> Overview</button>
-        <button className="sidebar-nav-item"><span>☆</span> Favorites</button>
-        <button className="sidebar-nav-item"><span>◷</span> Recents</button>
-      </div>
-      <div className="tree-heading">
-        <span className="section-caption">YOUR PAGES</span>
-        <button className="sidebar-add" aria-label="Add page" onClick={() => void addChild(null)}>＋</button>
-      </div>
-      <div className="tree">{renderRows(null)}</div>
-      {nodesQuery.isError && <button className="tree-load-error" onClick={() => void nodesQuery.refetch()}>Pages failed to load · Retry</button>}
-      <div className="sidebar-footer">
-        <div className="footer-lock"><span className="security-status"><span /> RLS protected</span></div>
-        <button className="lock-button" onClick={() => { clearSecret(); useVaultStore.getState().lock(); }}>
-          <span>↗</span> Lock vault
+
+      <div className="sidebar-nav" role="tablist" aria-label="Workspace views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "pages"}
+          className={`sidebar-nav-item ${activeTab === "pages" ? "active" : ""}`}
+          onClick={() => setActiveTab("pages")}
+        >
+          <span aria-hidden="true">⌂</span> All pages
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "favorites"}
+          className={`sidebar-nav-item ${activeTab === "favorites" ? "active" : ""}`}
+          onClick={() => setActiveTab("favorites")}
+        >
+          <span aria-hidden="true">★</span> Favorites
+          {favoriteRows.length > 0 && <em className="nav-count">{favoriteRows.length}</em>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "recents"}
+          className={`sidebar-nav-item ${activeTab === "recents" ? "active" : ""}`}
+          onClick={() => setActiveTab("recents")}
+        >
+          <span aria-hidden="true">◷</span> Recents
         </button>
       </div>
-      {menu && (
-        <div className="context-menu" style={{ left: menu.x, top: menu.y }}>
-          <button onClick={() => setRenaming(menu.id)}>Rename</button>
-          <button onClick={() => void duplicate(menu.id)}>Duplicate</button>
-          <button onClick={() => {
-            const parent = window.prompt("Move under page ID (leave blank for root):");
-            void moveTo(menu.id, parent?.trim() || null);
-          }}>Move to...</button>
-          <button className="danger" onClick={() => requestDelete(menu.id, menu.x, menu.y)}>Delete</button>
+
+      {activeTab === "pages" && (
+        <div className="sidebar-filter">
+          <input
+            type="search"
+            value={filterText}
+            onChange={(event) => setFilterText(event.target.value)}
+            placeholder="Filter pages…"
+            aria-label="Filter pages"
+          />
         </div>
       )}
+
+      <div className="tree-heading">
+        <span className="section-caption">
+          {activeTab === "favorites" ? "FAVORITES" : activeTab === "recents" ? "RECENT PAGES" : "YOUR PAGES"}
+        </span>
+        <button type="button" className="sidebar-add" aria-label="Add page" onClick={() => void addChild(null)}>＋</button>
+      </div>
+
+      <div className="tree" role="tree" aria-label="Page hierarchy">
+        {activeTab === "favorites"
+          ? renderFlatList(favoriteRows, "Star any page to keep it in Favorites.")
+          : activeTab === "recents"
+            ? renderFlatList(recentRows, "Pages you open will appear here.")
+            : filteredFlatRows
+              ? renderFlatList(filteredFlatRows, "No matching pages found.")
+              : renderRows(null)}
+      </div>
+
+      {nodesQuery.isError && (
+        <button type="button" className="tree-load-error" onClick={() => void nodesQuery.refetch()}>
+          Pages failed to load · Retry
+        </button>
+      )}
+
+      <div className="sidebar-footer">
+        <div className="footer-lock"><span className="security-status"><span /> Zero-knowledge E2EE</span></div>
+        <button type="button" className="lock-button" onClick={() => void handleLockVault()}>
+          <span aria-hidden="true">⌑</span> Lock vault
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      <aside
+        ref={drawerRef}
+        id="workspace-sidebar-drawer"
+        className={`sidebar Drawer ${isMobileLayout ? "is-drawer" : ""} ${drawerOpen ? "drawer-open" : ""} ${desktopCollapsed && !isMobileLayout ? "desktop-collapsed" : ""}`}
+        {...(isMobileLayout ? ({ popover: "manual" } as Record<string, string>) : {})}
+        role={isMobileLayout ? "dialog" : undefined}
+        aria-label={isMobileLayout ? "Navigation drawer" : "Workspace navigation"}
+        onClick={(event) => {
+          if (isMobileLayout && sheetRef.current && !sheetRef.current.contains(event.target as Node)) {
+            onCloseDrawer();
+            drawerTriggerRef.current?.focus();
+          }
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          const dragged = event.dataTransfer.getData("text/plain");
+          if (dragged) void moveTo(dragged, null);
+        }}
+      >
+        <div ref={scrollerRef} className="Drawer-scroller">
+          <div ref={sheetRef} className="Drawer-sheet">
+            {sidebarContent}
+          </div>
+        </div>
+      </aside>
+
+      {menu && (
+        <div className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+          <button type="button" role="menuitem" onClick={() => { setRenaming(menu.id); setMenu(null); }}>
+            Rename
+          </button>
+          <button type="button" role="menuitem" onClick={() => { void toggleFavorite(menu.id); setMenu(null); }}>
+            {tree.payloads.get(menu.id)?.favorite ? "Remove from Favorites" : "Add to Favorites"}
+          </button>
+          <button type="button" role="menuitem" onClick={() => { void addChild(menu.id); setMenu(null); }}>
+            Add subpage
+          </button>
+          <button type="button" role="menuitem" onClick={() => { void duplicate(menu.id); setMenu(null); }}>
+            Duplicate
+          </button>
+          <button type="button" role="menuitem" onClick={() => { setMoveSearch(""); setMoveTargetId(menu.id); setMenu(null); }}>
+            Move to…
+          </button>
+          <button type="button" role="menuitem" className="danger" onClick={() => requestDelete(menu.id, menu.x, menu.y)}>
+            Delete
+          </button>
+        </div>
+      )}
+
       {deleteConfirmation && (
         <div
           ref={deletePopoverRef}
@@ -290,19 +743,75 @@ export function TreeSidebar() {
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          <strong id="sidebar-delete-title">Delete {descendants(deleteConfirmation.id).size} page{descendants(deleteConfirmation.id).size === 1 ? "" : "s"}?</strong>
+          <strong id="sidebar-delete-title">
+            Delete {descendants(deleteConfirmation.id).size} page{descendants(deleteConfirmation.id).size === 1 ? "" : "s"}?
+          </strong>
           <div>
             <button type="button" className="block-delete-cancel" onClick={() => setDeleteConfirmation(null)}>Cancel</button>
             <button type="button" className="block-delete-confirm" onClick={() => confirmDelete(deleteConfirmation.id)}>Delete</button>
           </div>
         </div>
       )}
+
+      <dialog
+        ref={moveDialogRef}
+        className="vt-dialog"
+        aria-labelledby="move-page-title"
+        onClose={() => setMoveTargetId(null)}
+        onClick={(event) => {
+          if (event.target === moveDialogRef.current) setMoveTargetId(null);
+        }}
+      >
+        <div className="vt-dialog-body">
+          <h1 id="move-page-title">Move page</h1>
+          <input
+            type="search"
+            className="vt-dialog-search"
+            placeholder="Search destination page…"
+            value={moveSearch}
+            onChange={(event) => setMoveSearch(event.target.value)}
+            autoFocus
+          />
+          <div className="vt-move-list">
+            <button
+              type="button"
+              className="vt-move-option"
+              onClick={() => {
+                if (moveTargetId) void moveTo(moveTargetId, null);
+                setMoveTargetId(null);
+              }}
+            >
+              ⌂ Workspace root (top level)
+            </button>
+            {moveCandidates.map((row) => {
+              const p = tree.payloads.get(row.id);
+              return (
+                <button
+                  key={row.id}
+                  type="button"
+                  className="vt-move-option"
+                  onClick={() => {
+                    if (moveTargetId) void moveTo(moveTargetId, row.id);
+                    setMoveTargetId(null);
+                  }}
+                >
+                  {p?.icon ?? "📄"} {p?.title || "Untitled"}
+                </button>
+              );
+            })}
+          </div>
+          <div className="vt-dialog-actions">
+            <button type="button" className="settings-secondary" onClick={() => setMoveTargetId(null)}>Cancel</button>
+          </div>
+        </div>
+      </dialog>
+
       {undo && (
-        <div className="undo-toast">
-          {undo.ids.size} page{undo.ids.size === 1 ? "" : "s"} deleted
-          <button onClick={() => void undoDelete()}>Undo</button>
+        <div className="undo-toast" role="status">
+          <span>{undo.ids.size} page{undo.ids.size === 1 ? "" : "s"} deleted</span>
+          <button type="button" onClick={() => void undoDelete()}>Undo</button>
         </div>
       )}
-    </aside>
+    </>
   );
 }
