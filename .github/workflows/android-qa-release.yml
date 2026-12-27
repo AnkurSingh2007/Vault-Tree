@@ -1,0 +1,151 @@
+name: Android QA build and pre-release
+
+# Deliberately does not run on push, pull_request, or web deployment.
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Type publish-qa to build, verify and publish a debug-signed QA pre-release'
+        required: true
+        type: string
+      transport:
+        description: 'Local synthetic Rust backend connection'
+        type: choice
+        options:
+          - emulator
+          - usb-device
+        default: emulator
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-android-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorization == 'publish-qa' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/nehal/native-android-review')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.16+8'
+      - name: Install pinned Android platform and build tools
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - name: Compile, unit-test and lint the native QA app
+        env:
+          TRANSPORT: ${{ inputs.transport }}
+        run: |
+          set -euo pipefail
+          case "$TRANSPORT" in
+            emulator) endpoint=http://10.0.2.2:8787 ;;
+            usb-device) endpoint=http://127.0.0.1:8787 ;;
+            *) exit 1 ;;
+          esac
+          # Committed Gradle 8.9 wrapper verifies the distribution SHA-256.
+          bash ./gradlew --no-daemon -PvaultApiUrl="$endpoint" assembleDebug testDebugUnitTest lintDebug
+      - name: Verify debug APK and record digest
+        env:
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          TRANSPORT: ${{ inputs.transport }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > signature.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signature.txt
+          grep -F 'CN=Android Debug' signature.txt
+          "$build_tools/aapt" dump badging "$apk" > apk-metadata.txt
+          grep -F "package: name='net.vaulttree.nativeapp.qa'" apk-metadata.txt
+          mkdir -p qa-output
+          filename="vault-tree-android-qa-$RUN_ID-$ATTEMPT-$TRANSPORT.apk"
+          cp "$apk" "qa-output/$filename"
+          cp signature.txt apk-metadata.txt qa-output/
+          printf '%s\n' "$SOURCE_SHA" > qa-output/source-commit.txt
+          printf '%s\n' "$TRANSPORT" > qa-output/transport.txt
+          (cd qa-output && sha256sum "$filename" > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-tree-android-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/android/qa-output/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vault-tree-android-test-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            apps/android/app/build/test-results/testDebugUnitTest/*.xml
+            apps/android/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish-qa:
+    if: github.event_name == 'workflow_dispatch' && inputs.authorization == 'publish-qa' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/nehal/native-android-review')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vault-tree-android-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: qa-output
+      - name: Verify artifact then publish unique QA pre-release
+        working-directory: qa-output
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          TRANSPORT: ${{ inputs.transport }}
+        run: |
+          set -euo pipefail
+          filename="vault-tree-android-qa-$RUN_ID-$ATTEMPT-$TRANSPORT.apk"
+          test "$(cat source-commit.txt)" = "$SOURCE_SHA"
+          test "$(cat transport.txt)" = "$TRANSPORT"
+          # Check the expected file rather than executing anything in the artifact.
+          test "$(cat SHA256SUMS)" = "$(sha256sum "$filename")"
+          sha256sum -c SHA256SUMS
+          tag="android-qa-$RUN_ID-$ATTEMPT"
+          # Tag and release are unique for each invocation/attempt. Never overwrite or delete.
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'A release with this tag already exists; no changes made.'
+            exit 1
+          fi
+          # Check the exact tag ref; a 404 means no ref exists. Any pre-existing tag is refused.
+          if tag_lookup=$(gh api --silent "repos/$GH_REPO/git/ref/tags/$tag" 2>&1); then
+            echo 'Tag already exists; no changes made.'
+            exit 1
+          elif [[ "$tag_lookup" != *'(HTTP 404)'* ]]; then
+            echo 'Could not verify tag absence; no changes made.'
+            exit 1
+          fi
+          cat > release-notes.md <<EOF
+          **Synthetic QA only. Do not use real secrets or production accounts.**
+
+          Debug-signed Kotlin/Compose APK; not a production release. The build must pass Android tests and lint, and its SHA-256 and APK signature are verified. This does not establish physical-device or hosted-provider readiness.
+
+          Source commit: $SOURCE_SHA
+          Local transport: $TRANSPORT
+
+          This build connects to the separate local Rust API, not Supabase. Emulator uses 10.0.2.2:8787; USB mode requires adb reverse tcp:8787 tcp:8787. Debug signing keys can differ between runs; uninstalling an older QA installation may be required. The app does not persist vault/session secrets.
+          EOF
+          gh release create "$tag" --repo "$GH_REPO" --target "$SOURCE_SHA" --title "Vault Tree Android QA $RUN_ID.$ATTEMPT" --notes-file release-notes.md --prerelease --latest=false "$filename" SHA256SUMS signature.txt apk-metadata.txt source-commit.txt transport.txt
