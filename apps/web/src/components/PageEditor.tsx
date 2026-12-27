@@ -195,7 +195,9 @@ export function PageEditor() {
   }, [editor, mode]);
 
   useEffect(() => {
-    editor?.view.dom.classList.toggle("secrets-revealed", revealed);
+    const dom = editor?.view.dom;
+    dom?.classList.toggle("secrets-revealed", revealed);
+    dom?.dispatchEvent(new CustomEvent("vault:reveal", { detail: revealed }));
   }, [editor, revealed]);
 
   useEffect(() => {
@@ -376,7 +378,7 @@ export function PageEditor() {
       {/* Compact single-row Page Header Bar */}
       <div className="page-bar">
         <nav className="breadcrumb" aria-label="Page path">
-          <span className="breadcrumb-root">Workspace</span>
+          <span className="breadcrumb-root">Private ledger</span>
           {breadcrumbChain.map((item, idx) => (
             <span key={item.id} className="breadcrumb-segment">
               <span aria-hidden="true">/</span>
@@ -410,7 +412,7 @@ export function PageEditor() {
             title="Reveal or mask all secrets on this page (Ctrl/Cmd+Shift+R)"
             onClick={() => setRevealed((value) => !value)}
           >
-            {revealed ? "🔓 Visible" : "🔒 Masked"}
+            {revealed ? "🔓 Mask page" : "🔒 Reveal page"}
           </button>
 
           <button
@@ -537,7 +539,8 @@ export function PageEditor() {
 
       {/* Calm Document Container */}
       <div className="page-sheet">
-        {/* Subtle Notion hover-style page properties */}
+        <div className="ledger-folio"><span>VAULT TREE <i/> PRIVATE RECORD</span><span className="ledger-seal" aria-hidden="true" /></div>
+        {/* Page properties */}
         <div className="page-hover-strip">
           {!payload.icon && (
             <button type="button" className="ghost-chip" onClick={() => setIconPickerOpen(true)}>
