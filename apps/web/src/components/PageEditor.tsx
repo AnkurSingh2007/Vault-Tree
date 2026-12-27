@@ -73,7 +73,7 @@ export function PageEditor() {
 
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef(false);
-  const pendingSave = useRef<{ dek: CryptoKey; row: NonNullable<typeof row>; payload: PagePayload } | null>(null);
+  const pendingSaves = useRef(new Map<string, { dek: CryptoKey; row: NonNullable<typeof row>; payload: PagePayload }>());
   const saveWaiters = useRef<Array<{ resolve: () => void; reject: (error: Error) => void }>>([]);
   const writePaneRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
@@ -86,12 +86,13 @@ export function PageEditor() {
     if (!row || !dek || useVaultStore.getState().dek !== dek) return;
     upsertRow(row, next);
     setSaveState("saving");
-    pendingSave.current = { dek, row, payload: next };
+    pendingSaves.current.set(row.id, { dek, row, payload: next });
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(flushSave, 800);
   }, [dek, row, upsertRow]);
 
   const editor = useEditor({
+    injectCSS: false,
     extensions: documentExtensions,
     content: payload?.content ?? { type: "doc", content: [{ type: "paragraph" }] },
     editorProps: {
@@ -119,19 +120,24 @@ export function PageEditor() {
       window.clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
-    if (saveInFlight.current || !pendingSave.current) return;
-    if (useVaultStore.getState().dek !== pendingSave.current.dek) { pendingSave.current = null; return; }
-    const job = pendingSave.current;
+    if (saveInFlight.current || pendingSaves.current.size === 0) return;
+    const job = pendingSaves.current.values().next().value;
+    if (!job) return;
+    if (useVaultStore.getState().dek !== job.dek) {
+      pendingSaves.current.clear();
+      saveWaiters.current.splice(0).forEach(waiter => waiter.reject(new Error("Vault locked before pending changes synced.")));
+      return;
+    }
     let failed = false;
-    pendingSave.current = null;
+    pendingSaves.current.delete(job.row.id);
     saveInFlight.current = true;
     const latestRow = useTreeStore.getState().rows.find((item) => item.id === job.row.id) ?? job.row;
     void updateNode(job.dek, latestRow, job.payload)
       .then((updated) => {
         if (useVaultStore.getState().dek !== job.dek) return;
-        const latest = pendingSave.current;
-        upsertRow(updated, latest?.row.id === job.row.id ? latest.payload : job.payload);
-        if (!latest) {
+        const latest = pendingSaves.current.get(job.row.id);
+        upsertRow(updated, latest?.payload ?? job.payload);
+        if (pendingSaves.current.size === 0) {
           setSaveState("saved");
           saveWaiters.current.splice(0).forEach((waiter) => waiter.resolve());
         }
@@ -139,27 +145,29 @@ export function PageEditor() {
       .catch(() => {
         if (useVaultStore.getState().dek !== job.dek) return;
         failed = true;
-        if (!pendingSave.current) pendingSave.current = job;
+        // Do not replace a more recent edit for this page or lose another page's pending save.
+        if (!pendingSaves.current.has(job.row.id)) pendingSaves.current.set(job.row.id, job);
         setSaveState("error");
         saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Pending page changes could not be saved.")));
       })
       .finally(() => {
         saveInFlight.current = false;
-        if (!failed && pendingSave.current && saveTimer.current === null) saveTimer.current = window.setTimeout(flushSave, 800);
+        if (!failed && pendingSaves.current.size > 0 && saveTimer.current === null && useVaultStore.getState().dek === job.dek)
+          saveTimer.current = window.setTimeout(flushSave, 0);
       });
   }
 
   function saveNow() {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    if (pendingSave.current) setSaveState("saving");
+    if (pendingSaves.current.size > 0) setSaveState("saving");
     flushSave();
   }
 
   useEffect(() => {
     const requestSave = (event: Event) => {
       const request = event as CustomEvent<{ resolve: () => void; reject: (error: Error) => void }>;
-      if (!pendingSave.current && !saveInFlight.current) request.detail.resolve();
+      if (pendingSaves.current.size === 0 && !saveInFlight.current) request.detail.resolve();
       else {
         saveWaiters.current.push(request.detail);
         saveNow();
@@ -171,12 +179,12 @@ export function PageEditor() {
 
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    pendingSave.current = null;
+    pendingSaves.current.clear();
     saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Editor closed before pending changes could be saved.")));
   }, []);
 
   useEffect(() => {
-    if (pendingSave.current) {
+    if (pendingSaves.current.size > 0) {
       setSaveState("saving");
       flushSave();
     }
@@ -367,7 +375,7 @@ export function PageEditor() {
   }
 
   if (!selectedId || !payload || !editor) {
-    return <VaultHome onCreate={() => void createFirstPage()} busy={creatingPage} error={createError} />;
+    return <VaultHome onCreate={() => void createFirstPage()} busy={creatingPage} error={createError} saveState={saveState} onRetrySave={saveNow} />;
   }
 
   const savePending = saveState === "error" || saveState === "saving";

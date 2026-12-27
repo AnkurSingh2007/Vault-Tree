@@ -25,31 +25,17 @@ interface TreeSidebarProps {
 }
 
 function flushEditorSaves(): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = window.setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve();
-      }
-    }, 3000);
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (error) reject(error); else resolve();
+    };
+    const timer = window.setTimeout(() => finish(new Error("Sync confirmation timed out.")), 20_000);
     window.dispatchEvent(new CustomEvent("vault-tree:flush-pending-save", {
-      detail: {
-        resolve: () => {
-          if (!settled) {
-            settled = true;
-            window.clearTimeout(timer);
-            resolve();
-          }
-        },
-        reject: () => {
-          if (!settled) {
-            settled = true;
-            window.clearTimeout(timer);
-            resolve();
-          }
-        }
-      }
+      detail: { resolve: () => finish(), reject: (error: Error) => finish(error) }
     }));
   });
 }
@@ -64,6 +50,8 @@ export function TreeSidebar({
   const dek = useVaultStore((state) => state.dek);
   const userId = useVaultStore((state) => state.userId);
   const tree = useTreeStore();
+  const [locking, setLocking] = useState(false);
+  const [lockWarning, setLockWarning] = useState(false);
   const [activeTab, setActiveTab] = useState<SidebarTab>("pages");
   const [filterText, setFilterText] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -468,9 +456,19 @@ export function TreeSidebar({
   }
 
   async function handleLockVault() {
-    await flushEditorSaves();
-    clearSecret();
-    useVaultStore.getState().lock();
+    if (locking) return;
+    const key = useVaultStore.getState().dek;
+    setLockWarning(false);
+    setLocking(true);
+    try {
+      await flushEditorSaves();
+      if (useVaultStore.getState().dek === key) {
+        clearSecret();
+        useVaultStore.getState().lock();
+      }
+    } catch {
+      if (useVaultStore.getState().dek === key) setLockWarning(true);
+    } finally {setLocking(false);}
   }
 
   function renderFlatList(rows: NodeRow[], emptyText: string) {
@@ -713,9 +711,15 @@ export function TreeSidebar({
 
       <div className="sidebar-footer">
         <div className="footer-lock"><span className="security-status"><span /> Encrypted page contents</span></div>
-        <button type="button" className="lock-button" onClick={() => void handleLockVault()}>
-          <span aria-hidden="true">⌑</span> Lock vault
+        <button type="button" className="lock-button" disabled={locking} onClick={() => void handleLockVault()}>
+          <span aria-hidden="true">⌑</span> {locking ? "Saving before lock…" : "Lock vault"}
         </button>
+        {lockWarning && <div className="vault-lock-warning" role="alert">
+          <p>Some changes could not be confirmed. Keep this vault open and retry, or lock now and risk losing unsynced edits.</p>
+          <button type="button" className="settings-secondary" onClick={() => void handleLockVault()}>Retry and lock</button>
+          <button type="button" className="settings-secondary" onClick={() => setLockWarning(false)}>Keep unlocked</button>
+          <button type="button" className="settings-secondary" onClick={() => { clearSecret(); useVaultStore.getState().lock(); }}>Lock without saving</button>
+        </div>}
       </div>
     </>
   );

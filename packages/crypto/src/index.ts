@@ -5,3 +5,5 @@ export * from "./kdf.js";
 export * from "./envelope.js";
 export * from "./vault.js";
 export * from "./migrate.js";
+
+export * from "./backup.js";

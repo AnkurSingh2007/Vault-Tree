@@ -1,0 +1,62 @@
+name: Vault Tree quality checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [nehal/vault-redesign]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-and-crypto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: synthetic-local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm test:rls
+      - run: pnpm build
+      - run: pnpm test:browser
+      - run: pnpm test:browser
+        env:
+          VAULT_QA_PRODUCTION: 1
+  native-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend-rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter @vault-tree/crypto build
+        working-directory: .
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --locked
+      - run: cargo +stable build --locked
+      - run: node tests/live-smoke.mjs

@@ -2,7 +2,7 @@ import { useTreeStore } from "../store/tree";
 import { TemplatesMenu } from "./TemplatesMenu";
 import { VaultMark } from "./VaultMark";
 
-export function VaultHome({ onCreate, busy, error }: { onCreate: () => void; busy: boolean; error: string }) {
+export function VaultHome({ onCreate, busy, error, saveState, onRetrySave }: { onCreate: () => void; busy: boolean; error: string; saveState: "saved" | "saving" | "error"; onRetrySave: () => void }) {
   const { rows, payloads, recentIds, loadState, setSelected } = useTreeStore();
   const available = rows.filter(row => payloads.has(row.id));
   const favorite = available.filter(row => payloads.get(row.id)?.favorite);
@@ -22,6 +22,8 @@ export function VaultHome({ onCreate, busy, error }: { onCreate: () => void; bus
       <div className="vault-home-emblem"><VaultMark /><span>UNLOCKED<br/><small>LOCAL DECRYPTION</small></span></div>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
+    {saveState === "error" && <div className="vault-home-state" role="alert">Some page changes are not saved. <button type="button" className="settings-secondary" onClick={onRetrySave}>Retry save</button></div>}
+    {saveState === "saving" && <p role="status" className="vault-home-state">Encrypting and saving pending page changes…</p>}
     {loadState === "loading" ? <p role="status" className="vault-home-state">Loading and decrypting your pages…</p> :
       loadState === "error" ? <p role="alert" className="vault-home-state">Unable to load your vault. Retry from the sidebar. No records have been changed.</p> :
       <>
