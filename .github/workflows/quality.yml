@@ -31,6 +31,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm --filter @vault-tree/web test
       - run: pnpm test:rls
       - run: pnpm build
       - run: pnpm test:browser
