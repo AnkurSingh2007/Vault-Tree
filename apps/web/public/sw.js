@@ -63,8 +63,8 @@ self.addEventListener("activate", (event) => {
 });
 
 function isStaticShellAsset(pathname) {
-  return pathname.includes("/assets/")
-    || /\/(index\.html|manifest\.webmanifest|apple-touch-icon\.png|pwa-icon-(192|512|maskable-512)\.(png|svg))$/.test(pathname);
+  return /^assets\/[A-Za-z0-9._-]+$/.test(pathname)
+    || /^(index\.html|manifest\.webmanifest|apple-touch-icon\.png|pwa-icon-(192|512|maskable-512)\.(png|svg))$/.test(pathname);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -76,7 +76,9 @@ self.addEventListener("fetch", (event) => {
   // Strict security boundary: never intercept or cache cross-origin/Supabase/API requests.
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
 
-  if (request.mode === "navigate") {
+  const relativePath = url.pathname.slice(scope.pathname.length);
+  if (url.search || request.headers.has("Authorization")) return;
+  if (request.mode === "navigate" && (relativePath === "" || relativePath === "index.html")) {
     event.respondWith((async () => {
       try {
         const networkResponse = await fetch(request);
@@ -100,7 +102,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (!isStaticShellAsset(url.pathname)) return;
+  if (!isStaticShellAsset(relativePath)) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
