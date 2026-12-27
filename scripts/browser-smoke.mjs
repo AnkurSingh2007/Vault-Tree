@@ -6,18 +6,21 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const require=createRequire(import.meta.url);
 const app='http://127.0.0.1:5186', api='http://127.0.0.1:54321';
-const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5186','--strictPort'],{cwd:'apps/web',env:{...process.env,VITE_SUPABASE_URL:api,VITE_SUPABASE_ANON_KEY:'synthetic-local-test-only'},stdio:'ignore'});
+const production=process.env.VAULT_QA_PRODUCTION==='1';
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js',...(production?['preview']:[]),'--host','127.0.0.1','--port','5186','--strictPort'],{cwd:'apps/web',env:{...process.env,VITE_SUPABASE_URL:api,VITE_SUPABASE_ANON_KEY:'synthetic-local-test-only'},stdio:'ignore'});
 let browser;
 const account='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', mail='qa@vault.invalid', accountPassword='Fictional-QA-login-only', master='Synthetic violet forest compass meadow only-9217';
 const bodyText='FICTIONAL-LOCAL-VAULT-ITEM-NOT-A-REAL-KEY';
 const payloadTitle='QA ONLY synthetic project';
-const captured=[]; let metadata=null; let nodes=[];
+const captured=[]; let metadata=null; let nodes=[]; let faultId=null; let releaseFault=null;
 try{
   for(let i=0;i<100;i++){if(await fetch(app).then(r=>r.ok).catch(()=>false))break;if(i===99)throw Error('Local server did not start');await new Promise(r=>setTimeout(r,100))}
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || await embedded.executablePath(),headless:true,args:embedded.args});
-  const page=await browser.newPage({viewport:{width:1440,height:900}});
-  const errors=[];const unexpected=[];
+  const page=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block'});
+  const errors=[];const unexpected=[];const cspConsole=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',msg=>{if(/violates the following Content Security Policy|Content Security Policy directive/i.test(msg.text()))cspConsole.push(msg.text())});
+  await page.addInitScript(()=>{window.qaCspViolations=[];window.addEventListener('securitypolicyviolation',e=>window.qaCspViolations.push({directive:e.violatedDirective,blocked:e.blockedURI}));});
   const now=Date.now(), sec=Math.floor(now/1000);
   const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
   const user={id:account,aud:'authenticated',role:'authenticated',email:mail,app_metadata:{},user_metadata:{},created_at:new Date(now).toISOString(),email_confirmed_at:new Date(now).toISOString()};
@@ -39,8 +42,8 @@ try{
       else {unexpected.push(method+' '+url.pathname);status=405;data={message:'unexpected write'};}
     }else if(url.pathname.endsWith('/nodes')){
       if(method==='GET')data=nodes;
-      else if(method==='POST'){const ts=new Date().toISOString();const record={...body,created_at:ts,updated_at:ts};nodes.push(record);data=record;status=201;}
-      else if(method==='PATCH'){const id=url.searchParams.get('id')?.slice(3);const idx=nodes.findIndex(n=>n.id===id);assert.ok(idx>=0);nodes[idx]={...nodes[idx],...body,updated_at:new Date().toISOString()};data=nodes[idx];}
+      else if(method==='POST'){const ts=new Date().toISOString();if(Array.isArray(body)){const records=body.map(row=>({...row,created_at:ts,updated_at:ts}));assert.ok(records.every(row=>row.user_id===account&&!nodes.some(old=>old.id===row.id)));nodes.push(...records);data=records;}else{const record={...body,created_at:ts,updated_at:ts};nodes.push(record);data=record;}status=201;}
+      else if(method==='PATCH'){const id=url.searchParams.get('id')?.slice(3);const idx=nodes.findIndex(n=>n.id===id);assert.ok(idx>=0);if(faultId===id){faultId=null;await new Promise(resolve=>{releaseFault=resolve});status=503;data={message:'synthetic save fault'};}else{nodes[idx]={...nodes[idx],...body,updated_at:new Date().toISOString()};data=nodes[idx];}}
       else {unexpected.push(method+' '+url.pathname);status=405;data={message:'unexpected delete'};}
     }else{unexpected.push(method+' '+url.pathname);status=404;data={message:'unexpected request'};}
     return route.fulfill({status,headers:cors,body:JSON.stringify(data)});
@@ -51,11 +54,13 @@ try{
   if(screenshots)await mkdir(screenshots,{recursive:true});
   const snap=async name=>{if(screenshots)await page.screenshot({path:screenshots+'/'+name+'.png',fullPage:true})};
   const audit=async(name)=>{
+    if(production)return; // Inline axe injection is intentionally blocked by the production CSP; dev audit is separate.
     await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
     const results=await page.evaluate(async()=>{const r=await window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}});return r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))});
     console.log('ACCESSIBILITY',name,JSON.stringify(results));assert.deepEqual(results,[],name+' accessibility');return results;
   };
   await page.goto(app);await page.getByRole('heading',{name:'Welcome back'}).waitFor();
+  if(production){const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert.ok(policy.includes("'wasm-unsafe-eval'")&&!policy.includes("'unsafe-inline'"));}
   await snap('01-login-desktop');await audit('desktop sign-in');
   await page.getByRole('button',{name:'Create an account'}).click();
   await page.getByLabel('Email address').fill(mail);await page.getByLabel('Create a login password').fill(accountPassword);
@@ -172,6 +177,47 @@ try{
   await page.getByRole('button',{name:'Vault home'}).click();
   console.log('PASS personal, developer project, and confidential note templates.');
   await page.locator('.vault-recent-list button').filter({hasText:payloadTitle}).waitFor();await audit('vault overview desktop');
+  // Save-fault regression: an earlier failed write must not be overwritten by edits to another page.
+  await page.getByRole('button',{name:/New page/}).click();
+  await page.getByLabel('Page title',{exact:true}).fill('QA save queue A');
+  await page.getByText(/^Saved ·/).waitFor({timeout:15000});
+  const idA=nodes.at(-1).id;
+  await page.getByRole('button',{name:'Vault home'}).click();
+  await page.getByRole('button',{name:/New page/}).click();
+  await page.getByLabel('Page title',{exact:true}).fill('QA save queue B');
+  await page.getByText(/^Saved ·/).waitFor({timeout:15000});
+  const idB=nodes.at(-1).id;
+  await page.getByRole('button',{name:'Vault home'}).click();
+  await page.locator('.vault-recent-list button').filter({hasText:'QA save queue A'}).click();
+  faultId=idA;
+  await page.getByLabel('Page body',{exact:true}).fill('fictional edit A survives failure');
+  await page.getByRole('button',{name:'Vault home'}).click();
+  await page.locator('.vault-recent-list button').filter({hasText:'QA save queue B'}).click();
+  await page.getByLabel('Page body',{exact:true}).fill('fictional edit B survives failure');
+  for(let i=0;!releaseFault && i<100;i++)await new Promise(r=>setTimeout(r,25));
+  assert.ok(releaseFault,'held request reached mock backend');releaseFault();releaseFault=null;
+  await page.getByRole('button',{name:'Retry save',exact:true}).waitFor({timeout:15000});
+  await page.getByRole('button',{name:'Retry save',exact:true}).click();
+  await page.getByText(/^Saved ·/).waitFor({timeout:15000});
+  // Force a failed save during manual lock; the user must explicitly decide how to proceed.
+  faultId=idB;
+  await page.getByLabel('Page body',{exact:true}).fill('fictional edit B survives lock retry');
+  await page.getByRole('button',{name:'Lock vault'}).click();
+  for(let i=0;!releaseFault && i<100;i++)await new Promise(r=>setTimeout(r,25));
+  assert.ok(releaseFault,'manual lock write reached mock backend');releaseFault();releaseFault=null;
+  await page.getByRole('button',{name:'Lock without saving'}).waitFor();
+  await page.getByRole('button',{name:'Retry and lock'}).click();
+  await page.getByRole('heading',{name:'Unlock your vault'}).waitFor();
+  await page.getByLabel('Vault secret key',{exact:true}).fill(master);
+  await page.getByRole('button',{name:'Unlock vault'}).click();
+  await page.getByRole('heading',{name:'Welcome to your vault.'}).waitFor();
+  await page.locator('.vault-recent-list button').filter({hasText:'QA save queue A'}).click();
+  await page.getByLabel('Page body',{exact:true}).getByText('fictional edit A survives failure',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Vault home'}).click();
+  await page.locator('.vault-recent-list button').filter({hasText:'QA save queue B'}).click();
+  await page.getByLabel('Page body',{exact:true}).getByText('fictional edit B survives lock retry',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Vault home'}).click();
+  console.log('PASS held save failure across two pages, retry, manual lock warning and encrypted persistence after unlock.');
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await page.locator('.settings-page').waitFor();
   await snap('07-security-settings');
@@ -209,8 +255,45 @@ try{
   await page.getByRole('heading',{name:'Unlock your vault'}).waitFor();
   assert.equal(await page.getByText(bodyText,{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('vault-tree.secret-key')),null);
+  // A complete encrypted backup is downloaded, checked with an incorrect then correct
+  // credential, then imported as copies without modifying its original records or key.
+  await page.getByLabel('Vault secret key',{exact:true}).fill(master);
+  await page.getByRole('button',{name:'Unlock vault'}).click();
+  await page.getByRole('heading',{name:'Welcome to your vault.'}).waitFor();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Prepare encrypted backup'}).click();
+  await page.getByRole('button',{name:'Download encrypted backup',exact:true}).waitFor();
+  const backupDownload=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();
+  const backupFile=await backupDownload;
+  const backupPath=await backupFile.path();
+  const original=structuredClone(nodes), originalMeta=structuredClone(metadata);
+  await page.getByLabel('Encrypted backup JSON',{exact:true}).setInputFiles(backupPath);
+  await page.getByLabel('Backup credential',{exact:true}).fill('wrong-fictional-key');
+  await page.getByRole('button',{name:'Verify encrypted backup'}).click();
+  await page.getByRole('alert').filter({hasText:'backup credential is incorrect'}).waitFor();
+  assert.deepEqual(nodes,original);
+  await page.getByLabel('Backup credential',{exact:true}).fill(master);
+  await page.getByRole('button',{name:'Verify encrypted backup'}).click();
+  await page.getByRole('button',{name:'Restore as new folder'}).waitFor();
+  assert.deepEqual(nodes,original);
+  const restoredCount=original.length;
+  await page.getByRole('button',{name:'Restore as new folder'}).click();
+  await page.getByRole('status').filter({hasText:'Restored '+restoredCount+' pages'}).waitFor();
+  assert.equal(nodes.length,original.length*2+1);
+  assert.deepEqual(nodes.slice(0,original.length),original);
+  assert.deepEqual(metadata,originalMeta);
+  assert.ok(!JSON.stringify(captured).includes(master)&&!JSON.stringify(captured).includes(bodyText)&&!JSON.stringify(captured).includes(syntheticSecret));
+  await page.getByRole('button',{name:'Workspace',exact:true}).click();
+  await page.getByLabel('Page title',{exact:true}).waitFor();
+  assert.match(await page.getByLabel('Page title',{exact:true}).inputValue(),/^Recovered backup/);
+  await page.getByRole('button',{name:'Lock vault'}).click();
+  await page.getByRole('heading',{name:'Unlock your vault'}).waitFor();
+  console.log('PASS full encrypted backup download, wrong-key rejection, local verification without writes, one-batch restore copies, unchanged original records and key.');
   await page.getByRole('button',{name:'Sign out of account'}).click();
   await page.getByRole('heading',{name:'Welcome back'}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  if(production){assert.deepEqual(cspConsole,[]);assert.deepEqual(await page.evaluate(()=>window.qaCspViolations),[]);await page.evaluate(()=>{const s=document.createElement('script');s.textContent='window.qaInlineScriptExecuted=true';document.head.append(s);});assert.equal(await page.evaluate(()=>window.qaInlineScriptExecuted),undefined);console.log('PASS production HTML CSP allows vault workflow and blocks arbitrary inline scripts.');}
   console.log('PASS synthetic browser: signup, mismatch, local master setup, encrypted writes, masked persistence, six themes, mobile lock, wrong key, correct key, reload, sign-out.');
 } finally {await browser?.close();server.kill();}
