@@ -12,14 +12,19 @@ export async function generateDek(extractable = false): Promise<CryptoKey> {
 
 export async function wrapDek(kek: CryptoKey, dek: CryptoKey): Promise<WrappedKey> {
   const raw = await crypto.subtle.exportKey("raw", dek);
-  const iv = randomBytes(12);
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, kek, raw);
-  return { ciphertext: bytesToBase64(new Uint8Array(encrypted)), iv: bytesToBase64(iv) };
+  try {
+    const iv = randomBytes(12);
+    const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, kek, raw);
+    return { ciphertext: bytesToBase64(new Uint8Array(encrypted)), iv: bytesToBase64(iv) };
+  } finally { new Uint8Array(raw).fill(0); }
 }
 
 export async function unwrapDek(kek: CryptoKey, wrapped: WrappedKey): Promise<CryptoKey> {
   const raw = await unwrapDekBytes(kek, wrapped);
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  try {
+    if (raw.length !== 32) throw new Error("Invalid AES-256 vault key");
+    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  } finally { raw.fill(0); }
 }
 
 export async function unwrapDekBytes(kek: CryptoKey, wrapped: WrappedKey): Promise<Uint8Array> {
