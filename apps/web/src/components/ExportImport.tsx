@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { DocumentNode, PagePayload } from "@vault-tree/crypto";
+import { deriveKek, verifyPassphrase, type DocumentNode, type PagePayload } from "@vault-tree/crypto";
 import { useVaultStore } from "../store/vault";
 import { useTreeStore } from "../store/tree";
 import { createNode } from "../lib/nodes";
-import { readSecret } from "../lib/sessionSecret";
+import { getVaultMeta } from "../lib/vaultMeta";
 import { workerDecryptPage } from "../lib/cryptoWorker";
 
 function inlineText(nodes: DocumentNode[] | undefined, includeSecrets: boolean): string {
@@ -86,6 +86,7 @@ function payloadToMarkdown(payload: PagePayload, includeSecrets: boolean): strin
 export function ExportImport() {
   const [open, setOpen] = useState(false);
   const [plaintextDialogMode, setPlaintextDialogMode] = useState<"json" | "markdown" | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [includeSecretsInMd, setIncludeSecretsInMd] = useState(false);
   const [confirmedExposure, setConfirmedExposure] = useState(false);
@@ -156,33 +157,37 @@ export function ExportImport() {
     setPlaintextDialogMode(kind);
   }
 
-  function submitPlaintextExport(event: FormEvent) {
+  async function submitPlaintextExport(event: FormEvent) {
     event.preventDefault();
-    if (!tree.selectedId || !plaintextDialogMode) return;
-    const payload = tree.payloads.get(tree.selectedId);
-    if (!payload) return;
-
-    const needsKeyCheck = plaintextDialogMode === "json" || includeSecretsInMd;
-    if (needsKeyCheck) {
-      const activeSecret = readSecret();
-      if (!activeSecret || passphrase !== activeSecret) {
-        setFeedback({ kind: "error", text: "Vault secret key did not match this session." });
-        return;
-      }
-      if (!confirmedExposure) {
-        setFeedback({ kind: "error", text: "Please confirm you understand plaintext files are unencrypted." });
-        return;
-      }
+    if (exportBusy || !tree.selectedId || !plaintextDialogMode || !vault.userId || !vault.dek) return;
+    if (!confirmedExposure) {
+      setFeedback({ kind: "error", text: "Confirm that you understand plaintext exports are unencrypted." });
+      return;
     }
-
-    const safeTitle = (payload.title || "untitled").toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "page";
-    if (plaintextDialogMode === "json") {
-      download(`${safeTitle}.plaintext.json`, JSON.stringify(payload, null, 2));
-    } else {
-      download(`${safeTitle}.md`, payloadToMarkdown(payload, includeSecretsInMd), "text/markdown;charset=utf-8");
+    const pageId = tree.selectedId, userId = vault.userId, dek = vault.dek, mode = plaintextDialogMode;
+    setExportBusy(true);
+    try {
+      const meta = await getVaultMeta(userId);
+      if (!meta) throw new Error("Vault configuration unavailable.");
+      const kek = await deriveKek(passphrase, meta.kdf_params);
+      if (!await verifyPassphrase(kek, { ciphertext: meta.verifier_ciphertext, iv: meta.verifier_iv })) {
+        throw new Error("Incorrect vault master passphrase.");
+      }
+      const current = useVaultStore.getState();
+      if (!current.unlocked || current.userId !== userId || current.dek !== dek || !dialogRef.current?.open || useTreeStore.getState().selectedId !== pageId) return;
+      const payload = useTreeStore.getState().payloads.get(pageId);
+      if (!payload) return;
+      const safeTitle = (payload.title || "untitled").toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "page";
+      if (mode === "json") download(`${safeTitle}.plaintext.json`, JSON.stringify(payload, null, 2));
+      else download(`${safeTitle}.md`, payloadToMarkdown(payload, includeSecretsInMd), "text/markdown;charset=utf-8");
+      setPlaintextDialogMode(null);
+      setFeedback({ kind: "success", text: "Plaintext export downloaded." });
+    } catch (error) {
+      setFeedback({ kind: "error", text: error instanceof Error ? error.message : "Could not verify vault key." });
+    } finally {
+      setPassphrase("");
+      setExportBusy(false);
     }
-    setPlaintextDialogMode(null);
-    setFeedback({ kind: "success", text: `Exported ${plaintextDialogMode === "json" ? "plaintext JSON" : "Markdown"}.` });
   }
 
   async function importEncrypted(file: File) {
@@ -220,7 +225,7 @@ export function ExportImport() {
     }
   }
 
-  const requiresPassphrase = plaintextDialogMode === "json" || includeSecretsInMd;
+  const requiresPassphrase = true;
 
   return (
     <div className="export-control" ref={menuRef}>
@@ -267,7 +272,7 @@ export function ExportImport() {
         ref={dialogRef}
         className="vt-dialog"
         aria-labelledby="export-dialog-title"
-        onClose={() => setPlaintextDialogMode(null)}
+        onClose={() => { setPlaintextDialogMode(null); setPassphrase(""); }}
         onClick={(event) => {
           if (event.target === dialogRef.current) setPlaintextDialogMode(null);
         }}
@@ -325,8 +330,8 @@ export function ExportImport() {
             <button type="button" className="settings-secondary" onClick={() => setPlaintextDialogMode(null)}>
               Cancel
             </button>
-            <button type="submit" className="settings-primary">
-              Download {plaintextDialogMode === "json" ? "JSON" : "Markdown"}
+            <button type="submit" className="settings-primary" disabled={exportBusy}>
+              {exportBusy ? "Verifying…" : `Download ${plaintextDialogMode === "json" ? "JSON" : "Markdown"}`}
             </button>
           </div>
         </form>

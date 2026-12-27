@@ -3,6 +3,11 @@ import type { PagePayload } from "@vault-tree/crypto";
 import type { NodeRow } from "../lib/nodes";
 
 interface TreeState {
+  ownerId: string | null;
+  loadState: "loading" | "ready" | "error";
+  activate: (ownerId: string) => void;
+  clear: () => void;
+  setLoadState: (value: "loading" | "ready" | "error") => void;
   rows: NodeRow[];
   payloads: Map<string, PagePayload>;
   expanded: Set<string>;
@@ -17,17 +22,26 @@ interface TreeState {
 }
 
 export const useTreeStore = create<TreeState>((set, get) => ({
+  ownerId: null,
+  loadState: "loading",
+  activate: (ownerId) => {
+    if (get().ownerId !== ownerId) set({ ownerId, loadState: "loading", rows: [], payloads: new Map(), expanded: new Set(), selectedId: null, recentIds: [] });
+  },
+  clear: () => set({ ownerId: null, loadState: "loading", rows: [], payloads: new Map(), expanded: new Set(), selectedId: null, recentIds: [] }),
+  setLoadState: (loadState) => { if (get().ownerId) set({ loadState }); },
   rows: [],
   payloads: new Map(),
   expanded: new Set(),
   selectedId: null,
   recentIds: [],
   setData: (rows, payloads) => {
+    if (!get().ownerId || rows.some(row => row.user_id !== get().ownerId)) return;
     const validIds = new Set(rows.map((row) => row.id));
     set((state) => ({
       rows,
       payloads,
-      selectedId: state.selectedId && validIds.has(state.selectedId) ? state.selectedId : (rows[0]?.id ?? null),
+      loadState: "ready",
+      selectedId: state.selectedId && validIds.has(state.selectedId) ? state.selectedId : null,
       recentIds: state.recentIds.filter((id) => validIds.has(id))
     }));
   },
@@ -36,7 +50,8 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       set({ selectedId: null });
       return;
     }
-    const { rows, expanded, recentIds } = get();
+    const { rows, expanded, recentIds, ownerId } = get();
+    if (!ownerId || !rows.some(row => row.id === id)) return;
     const nextExpanded = new Set(expanded);
     const byId = new Map(rows.map((row) => [row.id, row]));
     let cursor = byId.get(id)?.parent_id ?? null;
@@ -69,6 +84,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
     set({ expanded: nextExpanded });
   },
   upsertRow: (row, payload) => {
+    if (!get().ownerId || row.user_id !== get().ownerId) return;
     const rows = get().rows.filter((item) => item.id !== row.id);
     rows.push(row);
     const payloads = new Map(get().payloads);

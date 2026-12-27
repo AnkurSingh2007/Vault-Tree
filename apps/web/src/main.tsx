@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { consumeOAuthHashOnBoot } from "./lib/gmailSubscriptions";
 import "./styles.css";
+import "./vault-design.css";
 
 const oauthBoot = consumeOAuthHashOnBoot();
 

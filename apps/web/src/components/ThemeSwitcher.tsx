@@ -3,10 +3,10 @@ import { useThemeStore, THEME_TOKENS, type ThemeName } from "../store/theme";
 
 const choices: Array<{ value: ThemeName; label: string; icon: string }> = [
   { value: "editorial", label: "Editorial", icon: "◧" },
-  { value: "light", label: "Light", icon: "☼" },
-  { value: "dark", label: "Dark", icon: "☾" },
+  { value: "light", label: "Bento Light", icon: "☼" },
+  { value: "dark", label: "Midnight Dark", icon: "☾" },
   { value: "ocean", label: "Ocean", icon: "◉" },
-  { value: "midnight", label: "Midnight", icon: "✦" },
+  { value: "midnight", label: "Deep Midnight", icon: "✦" },
   { value: "graphite", label: "Graphite", icon: "◼" }
 ];
 
@@ -123,7 +123,7 @@ export function ThemeSwitcher() {
             type="button"
             className="appearance-reset"
             onClick={() => {
-              setTheme("editorial");
+              setTheme("light");
               resetAppearance();
             }}
           >

@@ -4,6 +4,14 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "test": "corepack pnpm --filter @vault-tree/crypto test",
-    "build": "corepack pnpm --filter @vault-tree/crypto build && corepack pnpm --filter @vault-tree/web build"
+    "build": "corepack pnpm --filter @vault-tree/crypto build && corepack pnpm --filter @vault-tree/web build",
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "test:rls": "node scripts/test-rls.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "@sparticuz/chromium": "158.0.1",
+    "axe-core": "4.11.1",
+    "playwright-core": "1.58.2"
   }
 }

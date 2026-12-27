@@ -25,13 +25,18 @@ export function createKdfParams(overrides: Partial<Omit<KdfParams, "salt" | "alg
 
 export async function deriveKek(passphrase: string, params: KdfParams): Promise<CryptoKey> {
   if (params.algorithm !== "argon2id") throw new Error("Unsupported KDF algorithm");
-  if (params.memory < 65536 || params.iterations < 3) {
-    throw new Error("KDF parameters are below the minimum security policy");
+  if (!Number.isInteger(params.memory) || params.memory < 65536 || params.memory > 262144
+    || !Number.isInteger(params.iterations) || params.iterations < 3 || params.iterations > 10
+    || !Number.isInteger(params.parallelism) || params.parallelism < 1 || params.parallelism > 4
+    || params.hashLength !== 32) {
+    throw new Error("KDF parameters are outside the supported security policy");
   }
+  const salt = base64ToBytes(params.salt);
+  if (salt.length < 16 || salt.length > 64) throw new Error("Invalid KDF salt");
 
   const derivedHex = await argon2id({
     password: utf8Bytes(passphrase),
-    salt: base64ToBytes(params.salt),
+    salt,
     parallelism: params.parallelism,
     iterations: params.iterations,
     memorySize: params.memory,
@@ -39,5 +44,5 @@ export async function deriveKek(passphrase: string, params: KdfParams): Promise<
     outputType: "hex"
   });
   const derived = Uint8Array.from(derivedHex.match(/.{2}/g)!.map((byte) => parseInt(byte, 16)));
-  return crypto.subtle.importKey("raw", derived, "AES-GCM", false, ["encrypt", "decrypt"]);
+  try { return await crypto.subtle.importKey("raw", derived, "AES-GCM", false, ["encrypt", "decrypt"]); } finally { derived.fill(0); }
 }
