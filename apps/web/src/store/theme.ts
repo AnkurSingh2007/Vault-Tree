@@ -18,10 +18,10 @@ export interface AppearanceSettings {
 }
 
 export const THEME_TOKENS: Record<ThemeName, { accent: string; page: string; surface: string; text: string; border: string }> = {
-  editorial: { accent: "#e36b43", page: "#f8f6f3", surface: "#fbfaf8", text: "#241f1b", border: "#d8d1ca" },
-  light: { accent: "#526d9c", page: "#f5f7fb", surface: "#ffffff", text: "#17212e", border: "#cbd3df" },
-  dark: { accent: "#e49a70", page: "#111315", surface: "#171a1e", text: "#ece9e4", border: "#30363d" },
-  ocean: { accent: "#187f88", page: "#eaf2f4", surface: "#f5fafb", text: "#102a32", border: "#b9cdd2" },
+  editorial: { accent: "#B85338", page: "#FAF7F2", surface: "#FFFFFF", text: "#1C2321", border: "#E8DFD1" },
+  light: { accent: "#087F5B", page: "#F4F5F7", surface: "#FFFFFF", text: "#111827", border: "#DCE0E6" },
+  dark: { accent: "#70D9B0", page: "#0A0D14", surface: "#101622", text: "#F8FAFC", border: "#313D4F" },
+  ocean: { accent: "#1D6A8F", page: "#F1F7FB", surface: "#FFFFFF", text: "#173A52", border: "#CBDDE9" },
   midnight: { accent: "#8ab4ff", page: "#070b12", surface: "#0d1420", text: "#f5f8ff", border: "#31415a" },
   graphite: { accent: "#8fd3c8", page: "#090a0b", surface: "#111315", text: "#f5f5f5", border: "#42484f" }
 };
@@ -33,7 +33,7 @@ const DEFAULT_APPEARANCE: AppearanceSettings = {
   surface: null,
   text: null,
   border: null,
-  zoom: 1.1,
+  zoom: 1,
   density: "comfortable",
   font: "sans",
   contrast: "standard"
@@ -42,7 +42,7 @@ const APPEARANCE_KEY = "vault-tree.appearance";
 
 function getInitialTheme(): ThemeName {
   const saved = localStorage.getItem("vault-tree.theme");
-  return THEMES.includes(saved as ThemeName) ? saved as ThemeName : "editorial";
+  return THEMES.includes(saved as ThemeName) ? saved as ThemeName : "light";
 }
 
 function getInitialAppearance(): AppearanceSettings {
