@@ -221,3 +221,22 @@ describe("Vault crypto", () => {
     expect(extractDocumentText(nestedDoc)).toContain("dev@gmail.com");
   });
 });
+
+describe("Vault setup compatibility and KDF safety", () => {
+  it("rejects malformed, expensive or downgraded parameters before derivation", async () => {
+    const params = createKdfParams();
+    for (const overrides of [{ memory: 32768 }, { memory: 999999999 }, { iterations: 1000 }, { parallelism: 0 }, { hashLength: 16 }, { salt: "AA==" }]) {
+      await expect(deriveKek("synthetic-only", { ...params, ...overrides })).rejects.toThrow();
+    }
+  });
+  it("validates a randomized verifier by decryption, not deterministic ciphertext comparison", async () => {
+    const params = createKdfParams();
+    const kek = await deriveKek("Synthetic-only strong master passphrase", params);
+    const first = await createVerifier(kek), second = await createVerifier(kek);
+    expect(first.ciphertext).not.toEqual(second.ciphertext);
+    expect(first.iv).not.toEqual(second.iv);
+    expect(await verifyPassphrase(kek, first)).toBe(true);
+    expect(await verifyPassphrase(kek, second)).toBe(true);
+    expect(await verifyPassphrase(kek, { ...first, iv: second.iv })).toBe(false);
+  });
+});
