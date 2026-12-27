@@ -96,3 +96,8 @@ Encrypted page exports use the Vault Tree envelope and retain the existing row f
 ## Tables and linked detail pages
 
 Table columns can be configured as text, email, platform, secret, or page relation. Platform cells start with common services (GitHub, Supabase, AWS, and Vercel); their option list can be customized. A page-relation column can point to an existing page or create a child detail page from the row's platform and email. Creation is explicit to avoid making empty pages while a row is being filled. The new page starts with service URL/account fields where available, and secret values remain masked by default. Page references and table values are part of the encrypted page payload.
+
+## Independent native backend (future migration)
+The [Rust backend](backend-rust/README.md) implements versioned account and vault APIs, ownership, revisions, recovery wrappers, encrypted page storage and atomic backup/restore with a durable local database. The current web app remains on Supabase. See the [OpenAPI contract](backend-rust/docs/openapi.json) and [migration plan](backend-rust/docs/MIGRATION.md). No production cutover is implied: real mail, PostgreSQL adapter, frontend integration, secure hosting, isolated staging tests and independent security audit remain requirements.
+
+Full backup recovery in Settings authenticates encrypted pages on the device and can restore copies in a new encrypted folder without replacing current data. The new quality workflow tests the frontend and Rust service using synthetic data and never deploys.
