@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { BackupRestore } from "./BackupRestore";
 import {
   createKdfParams,
   createVerifier,
@@ -487,6 +488,7 @@ export function SecurityKeysSettings({
       {error && <p className="settings-inline-error" role="alert">{error}</p>}
       {notice && <section className="settings-success-screen" role="status"><strong>Key settings updated</strong><p>{notice}</p></section>}
 
+      <BackupRestore />
       <div className="security-key-cards">
         <form className="settings-card" onSubmit={(event) => void changePassphrase(event)}>
           <h2>Change secret key</h2>
