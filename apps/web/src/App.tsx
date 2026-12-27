@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthScreen } from "./pages/AuthScreen";
 import { UnlockScreen } from "./pages/UnlockScreen";
 import { supabase } from "./lib/supabase";
 import { getVaultMeta, type VaultMetaRow } from "./lib/vaultMeta";
-import { clearSecret } from "./lib/sessionSecret";
 import { useVaultStore } from "./store/vault";
-import { TreeSidebar } from "./components/TreeSidebar";
-import { PageEditor } from "./components/PageEditor";
-import { CommandPalette } from "./components/CommandPalette";
+import { useTreeStore } from "./store/tree";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { THEME_TOKENS, useThemeStore } from "./store/theme";
 import { PasswordRecoveryScreen } from "./pages/PasswordRecoveryScreen";
-import { SecurityKeysSettings } from "./components/SecurityKeysSettings";
 import { PwaInstallButton } from "./components/PwaInstallButton";
+
+const PageEditor = lazy(() => import("./components/PageEditor").then(module => ({ default: module.PageEditor })));
+const TreeSidebar = lazy(() => import("./components/TreeSidebar").then(module => ({ default: module.TreeSidebar })));
+const CommandPalette = lazy(() => import("./components/CommandPalette").then(module => ({ default: module.CommandPalette })));
+const SecurityKeysSettings = lazy(() => import("./components/SecurityKeysSettings").then(module => ({ default: module.SecurityKeysSettings })));
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -29,6 +30,7 @@ export default function App() {
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const unlocked = useVaultStore((state) => state.unlocked);
+  const unlockedUser = useVaultStore((state) => state.userId);
   const theme = useThemeStore((state) => state.theme);
   const appearance = useThemeStore((state) => state.appearance);
   const queryClient = useQueryClient();
@@ -49,13 +51,36 @@ export default function App() {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session)).finally(() => setLoading(false));
-    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+    let active = true;
+    let authEventSeen = false;
+    const applySession = (nextSession: Session | null) => {
+      const vault = useVaultStore.getState();
+      if (!nextSession || (vault.userId && vault.userId !== nextSession.user.id)) {
+        vault.lock();
+        queryClient.removeQueries({queryKey:["nodes"]});
+        queryClient.removeQueries({queryKey:["vault-meta"]});
+        setPalette(false);
+        setSettingsOpen(false);
+        setDrawerOpen(false);
+      }
+      useVaultStore.getState().setAuthenticatedUser(nextSession?.user.id ?? null);
       setSession(nextSession);
-      if (event === "PASSWORD_RECOVERY") setRecoveringPassword(true);
+    };
+    supabase.auth.getSession().then(({ data }) => {
+      if (active && !authEventSeen) applySession(data.session);
+    }).finally(() => { if (active) setLoading(false); });
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
+      authEventSeen = true;
+      applySession(nextSession);
+      if (event === "PASSWORD_RECOVERY") {
+        useVaultStore.getState().lock();
+        setRecoveringPassword(true);
+      }
       if (event === "SIGNED_OUT") setRecoveringPassword(false);
     });
-    return () => data.subscription.unsubscribe();
+    return () => { active = false; data.subscription.unsubscribe(); };
+
   }, []);
 
   useEffect(() => {
@@ -142,15 +167,19 @@ export default function App() {
     });
 
     const lock = () => {
+      if (!useVaultStore.getState().unlocked) return;
+      const lockKey = useVaultStore.getState().dek;
+      const finish = () => { if (useVaultStore.getState().dek === lockKey) useVaultStore.getState().lock(); };
+      const timeout = window.setTimeout(finish, 3000);
       window.dispatchEvent(new CustomEvent("vault-tree:flush-pending-save", {
         detail: {
           resolve: () => {
-            clearSecret();
-            useVaultStore.getState().lock();
+            window.clearTimeout(timeout);
+            finish();
           },
           reject: () => {
-            clearSecret();
-            useVaultStore.getState().lock();
+            window.clearTimeout(timeout);
+            finish();
           }
         }
       }));
@@ -188,6 +217,10 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!unlocked) { setPalette(false); setSettingsOpen(false); setDrawerOpen(false); }
+  }, [unlocked]);
+
   if (loading) return <main className="auth-shell"><div className="loading">Loading…</div></main>;
   if (!session) return <AuthScreen />;
   if (recoveringPassword) return <PasswordRecoveryScreen onComplete={() => setRecoveringPassword(false)} />;
@@ -203,9 +236,10 @@ export default function App() {
       </main>
     );
   }
-  if (!unlocked) {
+  if (!unlocked || unlockedUser !== session.user.id) {
     return (
       <UnlockScreen
+        key={session.user.id}
         userId={session.user.id}
         meta={vaultMeta ?? null}
         onVaultMetaChange={(meta: VaultMetaRow) => queryClient.setQueryData<VaultMetaRow | null>(["vault-meta", session.user.id], meta)}
@@ -214,6 +248,7 @@ export default function App() {
   }
 
   return (
+    <Suspense fallback={<main className="auth-shell" role="status">Opening your encrypted workspace…</main>}>
     <main className={`workspace ${desktopCollapsed ? "sidebar-collapsed" : ""}`}>
       <header className="topbar" id="workspace-topbar">
         <div className="topbar-brand">
@@ -240,7 +275,7 @@ export default function App() {
             </button>
           )}
           <span className="brand-dot" aria-hidden="true" />
-          <strong>Vault Tree</strong>
+          <button type="button" className="vault-brand-home" onClick={() => { setSettingsOpen(false); useTreeStore.getState().setSelected(null); }} aria-label="Vault home"><strong>Vault Tree</strong></button>
           <span className="topbar-divider">/</span>
           <span className="topbar-location">{session.user.email}</span>
         </div>
@@ -271,8 +306,8 @@ export default function App() {
           >
             {settingsOpen ? "Workspace" : "Settings"}
           </button>
-          <span className="security-status" title="Zero-knowledge AES-256-GCM encryption">
-            <span /> E2EE
+          <span className="security-status" title="Page contents are encrypted locally">
+            <span /> Encrypted
           </span>
         </div>
       </header>
@@ -311,5 +346,6 @@ export default function App() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </main>
+    </Suspense>
   );
 }
