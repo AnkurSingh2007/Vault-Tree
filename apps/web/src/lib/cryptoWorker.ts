@@ -42,3 +42,11 @@ export function workerDecryptPage(key: CryptoKey, rowId: string, envelope: { cip
     envelope
   });
 }
+
+/** End all in-flight cryptographic work at a vault boundary. */
+export function resetCryptoWorker() {
+  worker?.terminate();
+  worker = null;
+  for (const { reject } of pending.values()) reject(new Error("Vault locked"));
+  pending.clear();
+}
