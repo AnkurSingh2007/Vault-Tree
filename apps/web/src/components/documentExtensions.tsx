@@ -19,7 +19,7 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTreeStore } from "../store/tree";
 import { SubscriptionBlockView } from "./editor/SubscriptionBlockView";
 
@@ -99,7 +99,7 @@ function jsonAttribute(key: string) {
   };
 }
 
-function InlinePropertyView({ node, updateAttributes }: NodeViewProps) {
+function InlinePropertyView({ node, updateAttributes, editor }: NodeViewProps) {
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
   const label = String(node.attrs.label ?? "");
@@ -107,6 +107,12 @@ function InlinePropertyView({ node, updateAttributes }: NodeViewProps) {
   const secret = Boolean(node.attrs.secret);
   const kind = String(node.attrs.kind ?? (secret ? "secret" : "text"));
   const safeHref = kind === "url" ? isSafeExternalUrl(value) : null;
+  useEffect(() => {
+    const dom = editor.view.dom;
+    const change = (event: Event) => setRevealed(Boolean((event as CustomEvent<boolean>).detail));
+    dom.addEventListener("vault:reveal", change);
+    return () => dom.removeEventListener("vault:reveal", change);
+  }, [editor]);
 
   function triggerCopied() {
     setCopied(true);
@@ -136,13 +142,19 @@ function InlinePropertyView({ node, updateAttributes }: NodeViewProps) {
         placeholder="Label"
         onChange={(event) => updateAttributes({ label: event.target.value })}
       />
-      <input
+      {secret && !revealed ? (
+        <button className="ledger-mask" type="button" aria-label="Reveal field to edit" onClick={() => setRevealed(true)}>
+          <span aria-hidden="true">{value ? "••••••••" : "—"}</span><small>{value ? "Protected" : "Set value"}</small>
+        </button>
+      ) : <input
         aria-label="Field value"
-        type={secret && !revealed ? "password" : kind === "date" ? "date" : kind === "email" ? "email" : "text"}
+        autoComplete="off"
+        spellCheck={false}
+        type={kind === "date" ? "date" : kind === "email" ? "email" : "text"}
         value={value}
         placeholder={kind === "url" ? "https://..." : kind === "email" ? "name@domain.com" : "Value"}
         onChange={(event) => updateAttributes({ value: event.target.value })}
-      />
+      />}
       <div className="document-property-actions">
         {secret && (
           <button
@@ -173,9 +185,9 @@ function InlinePropertyView({ node, updateAttributes }: NodeViewProps) {
   );
 }
 
-function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
+function RowsNodeView({ node, updateAttributes, editor }: NodeViewProps) {
   const [revealedRows, setRevealedRows] = useState<Set<number>>(new Set());
-  const [revealAll, setRevealAll] = useState(false);
+
   const [rawMode, setRawMode] = useState(false);
   const [rawDraft, setRawDraft] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -183,6 +195,17 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
     ? (node.attrs.rows as Array<{ key?: string; value?: string; secret?: boolean }>)
     : [];
   const environment = node.type.name === "environmentBlock";
+  const allRevealed = rows.some(row => row.secret) && rows.every((row, index) => !row.secret || revealedRows.has(index));
+  useEffect(() => {
+    const dom = editor.view.dom;
+    const change = (event: Event) => {
+      setRevealedRows(Boolean((event as CustomEvent<boolean>).detail) ? new Set(rows.map((_, index) => index)) : new Set());
+      setRawMode(false);
+      setRawDraft("");
+    };
+    dom.addEventListener("vault:reveal", change);
+    return () => dom.removeEventListener("vault:reveal", change);
+  }, [editor, rows]);
 
   function updateRow(index: number, patch: Partial<(typeof rows)[number]>) {
     updateAttributes({ rows: rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)) });
@@ -201,14 +224,18 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
   function applyRawEnv() {
     updateAttributes({ rows: parseDotEnv(rawDraft) });
     setRawMode(false);
+    setRawDraft("");
+    setRevealedRows(new Set());
   }
 
   return (
-    <NodeViewWrapper className="document-row-node" contentEditable={false}>
+    <NodeViewWrapper className={`document-row-node ${environment ? "ledger-environment" : "ledger-pairs"}`} contentEditable={false}>
       <div className="document-row-header">
-        <span className="document-row-badge">
-          {environment ? ".env Environment" : "Key / Value Table"} · {rows.length} {rows.length === 1 ? "entry" : "entries"}
-        </span>
+        <div className="ledger-heading">
+          <span className="ledger-block-glyph" aria-hidden="true">{environment ? "{}" : "≡"}</span>
+          <div><strong>{environment ? "Environment" : "Key / value"}</strong>
+          <span className="document-row-badge">{environment ? ".env" : "Private record"} · {rows.length} {rows.length === 1 ? "entry" : "entries"}</span></div>
+        </div>
         <div className="document-row-header-actions">
           {environment && (
             <button type="button" onClick={() => (rawMode ? applyRawEnv() : enterRawMode())}>
@@ -216,13 +243,13 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
             </button>
           )}
           {rawMode && (
-            <button type="button" onClick={() => setRawMode(false)}>
+            <button type="button" onClick={() => { setRawMode(false); setRawDraft(""); }}>
               Cancel
             </button>
           )}
           {rows.some((r) => r.secret) && !rawMode && (
-            <button type="button" onClick={() => setRevealAll((current) => !current)}>
-              {revealAll ? "Hide all" : "Reveal all"}
+            <button type="button" onClick={() => setRevealedRows(allRevealed ? new Set() : new Set(rows.map((_, index) => index)))}>
+              {allRevealed ? "Hide all" : "Reveal all"}
             </button>
           )}
           {rows.length > 0 && (
@@ -242,15 +269,16 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
             aria-label="Raw .env content"
             rows={Math.max(4, Math.min(14, rawDraft.split("\n").length + 1))}
             value={rawDraft}
-            placeholder={"DATABASE_URL=postgres://...\nAPI_KEY=sk-live-..."}
+            placeholder={"EXAMPLE_NAME=value\nEXAMPLE_TOKEN=your-value"}
             onChange={(event) => setRawDraft(event.target.value)}
           />
           <small>Paste lines in KEY=VALUE format. Comments (#) and export prefixes are handled automatically.</small>
         </div>
       ) : (
         <>
+          {rows.length > 0 && <div className="ledger-column-head" aria-hidden="true"><span>{environment ? "VARIABLE" : "FIELD"}</span><span>VALUE</span><span>CONTROLS</span></div>}
           {rows.map((row, index) => {
-            const isRevealed = revealAll || revealedRows.has(index);
+            const isRevealed = revealedRows.has(index);
             return (
               <div className="document-row" key={index}>
                 <input
@@ -259,16 +287,24 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
                   placeholder={environment ? "VARIABLE_NAME" : "Key"}
                   onChange={(event) => updateRow(index, { key: event.target.value })}
                 />
-                <input
+                {row.secret && !isRevealed ? (
+                  <button type="button" className="ledger-mask" aria-label={`Reveal value for ${row.key || "entry " + (index + 1)}`} onClick={() => setRevealedRows(current => new Set([...current, index]))}>
+                    <span aria-hidden="true">{row.value ? "••••••••" : "—"}</span><small>{row.value ? "Protected" : "Set value"}</small>
+                  </button>
+                ) : <input
                   aria-label="Value"
-                  type={row.secret && !isRevealed ? "password" : "text"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  type="text"
                   value={row.value ?? ""}
                   placeholder="Value"
                   onChange={(event) => updateRow(index, { value: event.target.value })}
-                />
+                />}
+                <div className="ledger-row-actions">
                 {row.secret && (
                   <button
                     type="button"
+                    aria-pressed={isRevealed}
                     onClick={() =>
                       setRevealedRows((current) => {
                         const next = new Set(current);
@@ -291,17 +327,18 @@ function RowsNodeView({ node, updateAttributes }: NodeViewProps) {
                     aria-label="Secret value"
                     type="checkbox"
                     checked={Boolean(row.secret)}
-                    onChange={(event) => updateRow(index, { secret: event.target.checked })}
+                    onChange={(event) => { setRevealedRows(current => { const next = new Set(current); next.delete(index); return next; }); updateRow(index, { secret: event.target.checked }); }}
                   />
                   Secret
                 </label>
                 <button
                   type="button"
                   aria-label="Remove entry"
-                  onClick={() => updateAttributes({ rows: rows.filter((_, rowIndex) => rowIndex !== index) })}
+                  onClick={() => { setRevealedRows(new Set()); updateAttributes({ rows: rows.filter((_, rowIndex) => rowIndex !== index) }); }}
                 >
-                  ✕
+                  ×
                 </button>
+                </div>
               </div>
             );
           })}

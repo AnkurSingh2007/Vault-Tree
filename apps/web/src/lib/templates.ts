@@ -20,6 +20,21 @@ function template(
 }
 
 export const starterTemplates: Array<{ name: string; description: string; payload: PagePayload }> = [
+  { name: "Personal record", description: "A compact private record for identity or account details.", payload: template("Personal record", "▤", ["personal"], "personal-record", [
+    { type: "kv_table", data: { rows: [{ key: "Name", value: "", secret: true }, { key: "Reference", value: "", secret: true }, { key: "Contact", value: "", secret: true }] } },
+    { type: "heading", data: { text: "Notes", level: 2 } }
+  ]) },
+  { name: "Confidential note", description: "An open notebook page with a protected field.", payload: template("Confidential note", "✳", ["private"], "confidential-note", [
+    { type: "heading", data: { text: "Private details", level: 2 } },
+    { type: "field", data: { label: "Sensitive detail", value: "", secret: true } }
+  ]) },
+  { name: "Developer project", description: "Project metadata, a masked environment ledger and notes.", payload: template("Developer project", "{}", ["development"], "developer-project", [
+    { type: "kv_table", data: { rows: [{ key: "Repository", value: "", secret: false }, { key: "Environment", value: "", secret: false }] } },
+    { type: "heading", data: { text: "Environment variables", level: 2 } },
+    { type: "env_block", data: { rows: [] } },
+    { type: "heading", data: { text: "Notes", level: 2 } }
+  ]) },
+
   { name: "Email identity", description: "An address field for an account or contact.", payload: template("Email identity", "✉", ["email"], "email", [{ type: "field", data: { label: "Email", value: "", secret: false } }]) },
   { name: "Service account", description: "Username and a masked password field.", payload: template("Service account", "🔐", ["service"], "service", [
     { type: "field", data: { label: "Username", value: "", secret: false } },

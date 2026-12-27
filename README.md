@@ -47,7 +47,7 @@ GitHub Pages does not apply the `public/_headers` file, so deployments there do 
 
 ## Security model
 
-The Supabase login password authenticates you. A separate secret key derives a KEK with Argon2id, wraps a random AES-256-GCM DEK, and is never sent to Supabase. The DEK is held only in memory after unlock. The secret key is retained only in `sessionStorage` for tab-session re-derivation and is cleared on logout or lock.
+The Supabase login password authenticates you. A separate secret key derives a KEK with Argon2id, wraps a random AES-256-GCM DEK, and is never sent to Supabase. The DEK is held only in memory after unlock. The master passphrase is not persisted in browser storage. Locking, reloading or signing out requires a fresh unlock, or an explicitly configured device/recovery method.
 
 Every page payload is encrypted as JSON with AES-256-GCM using a fresh 12-byte IV. The row ID and envelope version are bound as additional authenticated data.
 

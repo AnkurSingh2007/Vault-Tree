@@ -15,8 +15,8 @@ export function VaultHome({ onCreate, busy, error }: { onCreate: () => void; bus
   ];
   return <section className="vault-home" aria-label="Vault overview">
     <div className="vault-home-hero">
-      <div><span className="vault-kicker">YOUR PRIVATE WORKSPACE</span><h1>Welcome to your vault.</h1>
-      <p>A quiet, organized place for your projects, notes and credentials.</p>
+      <div><span className="vault-kicker">PRIVATE LEDGER / INDEX</span><h1>Welcome to your vault.</h1>
+      <p>A personal archive for important details, confidential notes and developer credentials.</p>
       <div className="vault-home-actions"><button type="button" className="settings-primary" disabled={busy || loadState !== "ready"} onClick={onCreate}>{busy ? "Creating…" : "＋ New page"}</button><TemplatesMenu /></div>
       </div>
       <div className="vault-home-emblem"><VaultMark /><span>UNLOCKED<br/><small>LOCAL DECRYPTION</small></span></div>
@@ -28,11 +28,11 @@ export function VaultHome({ onCreate, busy, error }: { onCreate: () => void; bus
         {failed > 0 && <p className="warning" role="alert">{failed} encrypted page{failed !== 1 ? "s" : ""} could not be decrypted. The original records are unchanged.</p>}
         <div className="vault-stat-grid">{stats.map(stat => <article className="vault-stat" key={stat.label}><span className="vault-stat-symbol" aria-hidden="true">{stat.icon}</span><span>{stat.label}</span><strong>{stat.value}</strong><small>{stat.copy}</small></article>)}</div>
         <div className="vault-home-lower">
-          <section className="vault-overview-card"><div className="vault-card-heading"><div><span className="vault-kicker">DOCUMENTS</span><h2>Recently updated</h2></div><span>{recents.length} {recents.length === 1 ? "page" : "pages"}</span></div>
+          <section className="vault-overview-card"><div className="vault-card-heading"><div><span className="vault-kicker">CONTENTS</span><h2>Recently updated</h2></div><span>{recents.length} {recents.length === 1 ? "page" : "pages"}</span></div>
             {recents.length === 0 ? <div className="vault-empty-list"><span aria-hidden="true">▤</span><h3>Your first page starts here</h3><p>Create a blank page or use a template.</p></div> :
               <ul className="vault-recent-list">{recents.map(row => <li key={row.id}><button type="button" onClick={() => setSelected(row.id)}><span className="vault-page-glyph" aria-hidden="true">{payloads.get(row.id)?.icon || "▤"}</span><span><strong>{payloads.get(row.id)?.title || "Untitled"}</strong><small>{new Date(row.updated_at).toLocaleDateString()}</small></span><span aria-hidden="true">›</span></button></li>)}</ul>}
           </section>
-          <section className="vault-overview-card vault-security-card"><VaultMark className="vault-brand-mark"/><span className="vault-kicker">SECURITY</span><h2>Your vault is unlocked.</h2><p>Page contents are encrypted before syncing. Lock the vault whenever you step away.</p><div className="vault-security-list"><span>✓ Separate master passphrase</span><span>✓ AES-256-GCM page encryption</span><span>✓ Recovery options in Settings</span></div><small>Account and page hierarchy metadata are visible to the server.</small></section>
+          <section className="vault-overview-card vault-security-card"><VaultMark className="vault-brand-mark"/><span className="vault-kicker">PRIVACY / 01</span><h2>Your vault is unlocked.</h2><p>Page contents are encrypted before syncing. Lock the vault whenever you step away.</p><div className="vault-security-list"><span>✓ Separate master passphrase</span><span>✓ AES-256-GCM page encryption</span><span>✓ Recovery options in Settings</span></div><small>Account and page hierarchy metadata are visible to the server.</small></section>
         </div>
       </>}
   </section>;
