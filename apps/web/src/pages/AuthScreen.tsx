@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { AuthFrame } from "../components/AuthFrame";
+import { AndroidDownload } from "../components/AndroidDownload";
 
 type AuthMode = "login" | "signup" | "forgot";
 
@@ -112,6 +113,7 @@ export function AuthScreen() {
           <button onClick={() => changeMode("login")}>← Back to sign in</button>
         )}
       </div>
+      {mode === "login" && <AndroidDownload />}
       <div className="auth-assurance"><span>✓</span> Your vault secret key is separate from your login password.</div>
     </AuthFrame>
   );
