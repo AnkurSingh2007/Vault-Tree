@@ -6,6 +6,7 @@ import { useTreeStore } from "../store/tree";
 import { createNode, defaultPayload, updateNode } from "../lib/nodes";
 import { documentExtensions } from "./documentExtensions";
 import { TemplatesMenu } from "./TemplatesMenu";
+import { VaultHome } from "./VaultHome";
 import { TagsBacklinks } from "./TagsBacklinks";
 import { EnvDiff } from "./EnvDiff";
 import { ExportImport } from "./ExportImport";
@@ -52,6 +53,8 @@ export function PageEditor() {
   const userId = useVaultStore((state) => state.userId);
   const upsertRow = useTreeStore((state) => state.upsertRow);
 
+  const [creatingPage, setCreatingPage] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [showFormatBar, setShowFormatBar] = useState(true);
   const [fullWidth, setFullWidth] = useState(() => localStorage.getItem("vault-tree.page-width") !== "centered");
@@ -80,7 +83,7 @@ export function PageEditor() {
   const pageMenuRef = useRef<HTMLDivElement | null>(null);
 
   const setPayload = useCallback((next: PagePayload) => {
-    if (!row || !dek) return;
+    if (!row || !dek || useVaultStore.getState().dek !== dek) return;
     upsertRow(row, next);
     setSaveState("saving");
     pendingSave.current = { dek, row, payload: next };
@@ -117,12 +120,15 @@ export function PageEditor() {
       saveTimer.current = null;
     }
     if (saveInFlight.current || !pendingSave.current) return;
+    if (useVaultStore.getState().dek !== pendingSave.current.dek) { pendingSave.current = null; return; }
     const job = pendingSave.current;
+    let failed = false;
     pendingSave.current = null;
     saveInFlight.current = true;
     const latestRow = useTreeStore.getState().rows.find((item) => item.id === job.row.id) ?? job.row;
     void updateNode(job.dek, latestRow, job.payload)
       .then((updated) => {
+        if (useVaultStore.getState().dek !== job.dek) return;
         const latest = pendingSave.current;
         upsertRow(updated, latest?.row.id === job.row.id ? latest.payload : job.payload);
         if (!latest) {
@@ -131,13 +137,15 @@ export function PageEditor() {
         }
       })
       .catch(() => {
+        if (useVaultStore.getState().dek !== job.dek) return;
+        failed = true;
         if (!pendingSave.current) pendingSave.current = job;
         setSaveState("error");
         saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Pending page changes could not be saved.")));
       })
       .finally(() => {
         saveInFlight.current = false;
-        if (pendingSave.current && saveTimer.current === null) saveTimer.current = window.setTimeout(flushSave, 800);
+        if (!failed && pendingSave.current && saveTimer.current === null) saveTimer.current = window.setTimeout(flushSave, 800);
       });
   }
 
@@ -163,6 +171,7 @@ export function PageEditor() {
 
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    pendingSave.current = null;
     saveWaiters.current.splice(0).forEach((waiter) => waiter.reject(new Error("Editor closed before pending changes could be saved.")));
   }, []);
 
@@ -171,6 +180,7 @@ export function PageEditor() {
       setSaveState("saving");
       flushSave();
     }
+    setRevealed(false);
     setSlashState(EMPTY_SLASH);
     setInsertMenu(false);
     setIconPickerOpen(false);
@@ -340,33 +350,22 @@ export function PageEditor() {
   }
 
   async function createFirstPage() {
-    if (!dek || !userId) return;
-    const initial = defaultPayload("Welcome to Vault Tree");
-    const created = await createNode(dek, userId, null, initial);
-    upsertRow(created, initial);
-    useTreeStore.getState().setSelected(created.id);
+    if (!dek || !userId || creatingPage) return;
+    setCreatingPage(true);
+    setCreateError("");
+    try {
+      const initial = defaultPayload("Untitled");
+      const created = await createNode(dek, userId, null, initial);
+      if (useVaultStore.getState().dek !== dek) return;
+      upsertRow(created, initial);
+      useTreeStore.getState().setSelected(created.id);
+    } catch {
+      setCreateError("Could not create the page. Check your connection and try again.");
+    } finally { setCreatingPage(false); }
   }
 
   if (!selectedId || !payload || !editor) {
-    return (
-      <section className="editor empty-editor">
-        <div className="empty-editor-card">
-          <span className="empty-editor-glyph" aria-hidden="true">⌑</span>
-          <h1>{rows.length === 0 ? "Your encrypted workspace is ready" : "Select a page to start writing"}</h1>
-          <p>
-            {rows.length === 0
-              ? "Create your first page to store notes, docs, API credentials, .env secrets, and tables — all encrypted on your device."
-              : "Pick a page from the sidebar, press Ctrl/Cmd + K to search, or create a new page."}
-          </p>
-          <div className="empty-editor-actions">
-            <button type="button" className="settings-primary" onClick={() => void createFirstPage()}>
-              ＋ Create a page
-            </button>
-            <TemplatesMenu />
-          </div>
-        </div>
-      </section>
-    );
+    return <VaultHome onCreate={() => void createFirstPage()} busy={creatingPage} error={createError} />;
   }
 
   const savePending = saveState === "error" || saveState === "saving";

@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import zxcvbn from "zxcvbn";
 import {
   createKdfParams,
   createVerifier,
@@ -14,7 +13,7 @@ import {
 import { appendSecurityEvent, readSecurityEvents, type SecurityEvent } from "../lib/securityEvents";
 import { fetchAllNodesForBackup, fetchNodes, type NodeRow } from "../lib/nodes";
 import { workerDecryptPage } from "../lib/cryptoWorker";
-import { clearSecret, rememberSecret } from "../lib/sessionSecret";
+import { clearSecret } from "../lib/sessionSecret";
 import { getVaultMeta, updateVaultMeta, type VaultMetaRow } from "../lib/vaultMeta";
 import { useVaultStore } from "../store/vault";
 import { hasDeviceUnlock, registerDeviceUnlock, removeDeviceUnlock } from "../lib/deviceUnlock";
@@ -243,11 +242,11 @@ export function SecurityKeysSettings({
   async function commitKeyUpdate(
     updates: Pick<VaultMetaRow, "kdf_params" | "wrapped_dek" | "dek_iv" | "verifier_ciphertext" | "verifier_iv">,
     candidateDek: CryptoKey,
-    action: KeyAction,
-    nextPassphrase?: string
-  ): Promise<boolean> {
+    action: KeyAction
+  ): Promise<void> {
     const currentRows = await fetchNodes();
     await verifySamplePage(candidateDek, currentRows);
+    if (!dek || useVaultStore.getState().dek !== dek) throw new Error("Vault locked. Re-enter your passphrase.");
     const nextMeta = await updateVaultMeta(userId, meta, {
       ...updates,
       previous_kdf_params: meta.kdf_params,
@@ -258,18 +257,9 @@ export function SecurityKeysSettings({
       previous_key_valid_until: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
     });
     onMetaChange(nextMeta);
-    useVaultStore.getState().setUnlocked(userId, candidateDek, "passphrase");
-    let sessionSecretSaved = true;
-    if (nextPassphrase) {
-      try {
-        rememberSecret(nextPassphrase);
-      } catch {
-        sessionSecretSaved = false;
-        try { clearSecret(); } catch { /* The vault remains unlocked in memory. */ }
-      }
-    }
+    if (useVaultStore.getState().dek === dek) useVaultStore.getState().setUnlocked(userId, candidateDek, "passphrase");
+    clearSecret();
     await recordEvent(candidateDek, action);
-    return sessionSecretSaved;
   }
 
   async function changePassphrase(event: FormEvent) {
@@ -279,9 +269,10 @@ export function SecurityKeysSettings({
     if (!backupReady) return setError("Download an encrypted backup before changing keys.");
     if (newPassphrase !== confirmPassphrase) return setError("The new secret keys do not match.");
     if (newPassphrase === passphraseCredential) return setError("Choose a secret key that differs from the current one.");
-    if (zxcvbn(newPassphrase).score < 3) return setError("The new secret key is too weak.");
     setBusy(true);
     try {
+      const { default: strength } = await import("zxcvbn");
+      if (strength(newPassphrase).score < 3) { setError("The new secret key is too weak."); return; }
       const current = await unwrapCurrentCredential(passphraseCredential);
       const params = createKdfParams({
         memory: Math.max(65536, meta.kdf_params.memory),
@@ -298,17 +289,17 @@ export function SecurityKeysSettings({
       const checkedKek = await deriveKek(newPassphrase, params);
       if (!await verifyPassphrase(checkedKek, verifier)) throw new Error("New key verification failed");
       const checkedDek = await unwrapDek(checkedKek, wrapped);
-      const sessionSecretSaved = await commitKeyUpdate({
+      await commitKeyUpdate({
         kdf_params: params,
         wrapped_dek: wrapped.ciphertext,
         dek_iv: wrapped.iv,
         verifier_ciphertext: verifier.ciphertext,
         verifier_iv: verifier.iv
-      }, checkedDek, "passphrase_changed", newPassphrase);
+      }, checkedDek, "passphrase_changed");
       setPassphraseCredential("");
       setNewPassphrase("");
       setConfirmPassphrase("");
-      setNotice(`Secret key changed. Other open sessions may remain unlocked; after they lock, they must unlock with the new key.${sessionSecretSaved ? "" : " This browser could not remember the new key, so you will need to enter it next time."}`);
+      setNotice(`Secret key changed. Other open sessions may remain unlocked; after they lock, they must unlock with the new key.`);
       setBackupReady(false);
     } catch (cause) {
       setError(errorText(cause));
@@ -335,16 +326,16 @@ export function SecurityKeysSettings({
       const checkedKek = await deriveKek(kdfCredential, params);
       if (!await verifyPassphrase(checkedKek, verifier)) throw new Error("KDF upgrade verification failed");
       const checkedDek = await unwrapDek(checkedKek, wrapped);
-      const sessionSecretSaved = await commitKeyUpdate({
+      await commitKeyUpdate({
         kdf_params: params,
         wrapped_dek: wrapped.ciphertext,
         dek_iv: wrapped.iv,
         verifier_ciphertext: verifier.ciphertext,
         verifier_iv: verifier.iv
-      }, checkedDek, "kdf_upgraded", kdfCredential);
+      }, checkedDek, "kdf_upgraded");
       setKdfCredential("");
       setBackupReady(false);
-      setNotice(`Key protection upgraded. Your page ciphertext was not changed.${sessionSecretSaved ? "" : " This browser could not remember the key, so you will need to enter it next time."}`);
+      setNotice(`Key protection upgraded. Your page ciphertext was not changed.`);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -383,7 +374,8 @@ export function SecurityKeysSettings({
       const checkedDek = await unwrapDek(recoveryKek, wrapped);
       const currentRows = await fetchNodes();
       await verifySamplePage(checkedDek, currentRows);
-      const nextMeta = await updateVaultMeta(userId, meta, {
+      if (!dek || useVaultStore.getState().dek !== dek) throw new Error("Vault locked. Re-enter your passphrase.");
+    const nextMeta = await updateVaultMeta(userId, meta, {
         recovery_kdf_params: params,
         recovery_wrapped_dek: wrapped.ciphertext,
         recovery_dek_iv: wrapped.iv,
@@ -391,7 +383,7 @@ export function SecurityKeysSettings({
         recovery_verifier_iv: verifier.iv
       });
       onMetaChange(nextMeta);
-      useVaultStore.getState().setUnlocked(userId, checkedDek, current.usingRecovery ? "recovery" : "passphrase");
+      if (useVaultStore.getState().dek === dek) useVaultStore.getState().setUnlocked(userId, checkedDek, current.usingRecovery ? "recovery" : "passphrase");
       await recordEvent(checkedDek, "recovery_regenerated");
       setNotice("Recovery code replaced. The previous recovery code no longer unlocks this vault.");
       setRecoveryDraft("");
@@ -432,7 +424,8 @@ export function SecurityKeysSettings({
       });
       const currentRows = await fetchNodes();
       await verifySamplePage(previousDek, currentRows);
-      const nextMeta = await updateVaultMeta(userId, meta, {
+      if (!dek || useVaultStore.getState().dek !== dek) throw new Error("Vault locked. Re-enter your passphrase.");
+    const nextMeta = await updateVaultMeta(userId, meta, {
         kdf_params: meta.previous_kdf_params,
         wrapped_dek: meta.previous_wrapped_dek,
         dek_iv: meta.previous_dek_iv,
@@ -446,18 +439,12 @@ export function SecurityKeysSettings({
         previous_key_valid_until: null
       }, { requireUnexpiredPreviousKey: true });
       onMetaChange(nextMeta);
-      useVaultStore.getState().setUnlocked(userId, previousDek, "passphrase");
-      let sessionSecretSaved = true;
-      try {
-        rememberSecret(rollbackCredential);
-      } catch {
-        sessionSecretSaved = false;
-        try { clearSecret(); } catch { /* The vault remains unlocked in memory. */ }
-      }
+      if (useVaultStore.getState().dek === dek) useVaultStore.getState().setUnlocked(userId, previousDek, "passphrase");
+      clearSecret();
       await recordEvent(previousDek, "key_change_reverted");
       setRollbackCredential("");
       setBackupReady(false);
-      setNotice(`Previous key restored. The newer key is no longer active.${sessionSecretSaved ? "" : " This browser could not remember the restored key, so you will need to enter it next time."}`);
+      setNotice(`Previous key restored. The newer key is no longer active.`);
     } catch (cause) {
       setError(errorText(cause));
     } finally {

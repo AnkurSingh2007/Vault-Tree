@@ -98,13 +98,17 @@ export function TreeSidebar({
     let active = true;
     decryptSkeleton(dek, nodesQuery.data)
       .then((payloads) => {
-        if (active) tree.setData(nodesQuery.data!, payloads);
+        if (active && useVaultStore.getState().dek === dek) tree.setData(nodesQuery.data!, payloads);
       })
       .catch(() => {
-        if (active) tree.setData(nodesQuery.data!, new Map());
+        if (active && useVaultStore.getState().dek === dek) tree.setLoadState("error");
       });
     return () => { active = false; };
   }, [dek, nodesQuery.data]);
+
+  useEffect(() => {
+    if (nodesQuery.isError) tree.setLoadState("error");
+  }, [nodesQuery.isError]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 899px)");
@@ -636,11 +640,11 @@ export function TreeSidebar({
         </div>
       </div>
 
-      <div className="sidebar-nav" role="tablist" aria-label="Workspace views">
+      <button type="button" className="vault-home-link" onClick={() => { tree.setSelected(null); onCloseDrawer(); }}>⌂ <span>Overview</span></button>
+      <div className="sidebar-nav" role="group" aria-label="Workspace views">
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "pages"}
+          aria-pressed={activeTab === "pages"}
           className={`sidebar-nav-item ${activeTab === "pages" ? "active" : ""}`}
           onClick={() => setActiveTab("pages")}
         >
@@ -648,8 +652,7 @@ export function TreeSidebar({
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "favorites"}
+          aria-pressed={activeTab === "favorites"}
           className={`sidebar-nav-item ${activeTab === "favorites" ? "active" : ""}`}
           onClick={() => setActiveTab("favorites")}
         >
@@ -658,8 +661,7 @@ export function TreeSidebar({
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === "recents"}
+          aria-pressed={activeTab === "recents"}
           className={`sidebar-nav-item ${activeTab === "recents" ? "active" : ""}`}
           onClick={() => setActiveTab("recents")}
         >
@@ -710,7 +712,7 @@ export function TreeSidebar({
       )}
 
       <div className="sidebar-footer">
-        <div className="footer-lock"><span className="security-status"><span /> Zero-knowledge E2EE</span></div>
+        <div className="footer-lock"><span className="security-status"><span /> Encrypted page contents</span></div>
         <button type="button" className="lock-button" onClick={() => void handleLockVault()}>
           <span aria-hidden="true">⌑</span> Lock vault
         </button>
