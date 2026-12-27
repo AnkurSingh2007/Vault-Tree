@@ -177,3 +177,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .vault-lock-warning{padding:10px;border:1px solid var(--ui-border);background:var(--ui-page);border-radius:8px;display:grid;gap:6px;font-size:12px}
 .vault-lock-warning p{margin:0;color:var(--ui-text);line-height:1.45}
 .vault-lock-warning button{min-height:36px}
+
+/* Public sign-in download: no release lookup from the unlocked workspace. */
+.android-download{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-top:12px;padding:12px 14px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-page);color:var(--ui-text);min-width:0}
+.android-download-copy{display:grid;gap:4px;min-width:0;flex:1 1 180px}.android-download-kicker{font-size:10px;letter-spacing:1.2px;font-weight:700;color:var(--ui-muted)}.android-download-copy strong{font-size:14px}.android-download-copy [role="status"]{font-size:11px;color:var(--ui-muted);line-height:1.5}
+.android-download-actions{display:grid;gap:5px;flex:0 1 auto}.android-download-button{display:flex;justify-content:center;align-items:center;gap:8px;min-height:40px;padding:8px 12px;border-radius:9px;background:var(--ui-primary);color:var(--ui-primary-text);font-size:12px;font-weight:700;text-decoration:none}.android-download-releases{font-size:12px;color:var(--ui-text);text-underline-offset:3px;text-decoration:underline;display:flex;align-items:center;gap:4px;min-height:24px}.android-download a:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px}
+@media(max-width:520px){.android-download{align-items:stretch}.android-download-actions{width:100%}.android-download-releases{justify-content:center}.android-download-button{min-height:44px}}
