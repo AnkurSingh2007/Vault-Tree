@@ -1,0 +1,1 @@
+<resources><style name="Theme.VaultTree" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:windowLightStatusBar">true</item><item name="android:windowBackground">#FAF7EF</item></style></resources>
