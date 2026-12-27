@@ -47,7 +47,7 @@ function vaultCspPlugin(mode: string): Plugin {
   if (api && api.protocol !== "https:" && !(api.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(api.hostname)))
     throw new Error("Vault API must use HTTPS outside local QA");
   const connect = api ? `${api.origin} ${api.origin.replace(/^http/,"ws")}` : "https://*.supabase.co wss://*.supabase.co";
-  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ${connect} https://gmail.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; frame-src 'none'`;
+  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ${connect} https://gmail.googleapis.com https://api.github.com/repos/AnkurSingh2007/Vault-Tree/releases; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; frame-src 'none'`;
   return { name:"vault-production-csp",apply:"build",transformIndexHtml:()=>[{tag:"meta",attrs:{"http-equiv":"Content-Security-Policy",content:policy},injectTo:"head-prepend"},{tag:"meta",attrs:{name:"referrer",content:"no-referrer"},injectTo:"head-prepend"}] };
 }
 export default defineConfig(({mode})=>({
