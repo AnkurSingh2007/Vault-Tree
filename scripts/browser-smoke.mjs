@@ -48,8 +48,18 @@ try{
     }else{unexpected.push(method+' '+url.pathname);status=404;data={message:'unexpected request'};}
     return route.fulfill({status,headers:cors,body:JSON.stringify(data)});
   });
-  // Do not permit any remote request from the local QA fixture.
-  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===app||u.origin===api)return route.fallback();unexpected.push(u.origin);return route.abort()});
+  const releaseApi='https://api.github.com/repos/AnkurSingh2007/Vault-Tree/releases?per_page=50';
+  const releasesPage='https://github.com/AnkurSingh2007/Vault-Tree/releases';
+  const releaseTag='android-qa-123-2', apk='vault-tree-android-qa-123-2-usb-device.apk';
+  const apkUrl=`${releasesPage}/download/${releaseTag}/${apk}`;
+  const qaRelease={tag_name:releaseTag,draft:false,prerelease:true,published_at:'2026-12-27T06:00:00Z',assets:[{name:apk,state:'uploaded',size:12831782,browser_download_url:apkUrl}]};
+  let releaseResponse=[qaRelease], releaseStatus=200, releaseRequests=0;
+  await page.route(releaseApi,async route=>{
+    const req=route.request(); releaseRequests++; assert.equal(req.method(),'GET'); const headers=await req.allHeaders(); assert.equal(headers.authorization,undefined); assert.equal(headers.cookie,undefined); assert.equal(headers.referer,undefined);
+    return route.fulfill({status:releaseStatus,headers:{'access-control-allow-origin':'*','content-type':'application/json'},body:JSON.stringify(releaseResponse)});
+  });
+  // Do not permit any actual remote request from the local QA fixture.
+  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===app||u.origin===api||u.href===releaseApi)return route.fallback();unexpected.push(u.origin);return route.abort()});
   const screenshots=process.env.VAULT_QA_SCREENSHOTS;
   if(screenshots)await mkdir(screenshots,{recursive:true});
   const snap=async name=>{if(screenshots)await page.screenshot({path:screenshots+'/'+name+'.png',fullPage:true})};
@@ -61,7 +71,20 @@ try{
   };
   await page.goto(app);await page.getByRole('heading',{name:'Welcome back'}).waitFor();
   if(production){const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert.ok(policy.includes("'wasm-unsafe-eval'")&&!policy.includes("'unsafe-inline'"));}
+  const androidDownload=page.getByRole('link',{name:'Download QA APK'});await androidDownload.waitFor();assert.equal(await androidDownload.getAttribute('href'),apkUrl);
+  await page.getByText('QA preview · USB test device · Local testing only. Never use real secrets.').waitFor();
   await snap('01-login-desktop');await audit('desktop sign-in');
+  await page.setViewportSize({width:390,height:844}); assert.equal(await androidDownload.isVisible(),true);
+  assert.ok(await page.locator('.android-download').evaluate(el=>el.scrollWidth<=el.clientWidth+1)); await snap('01a-android-download-mobile');await audit('mobile sign-in');
+  await page.setViewportSize({width:1440,height:900});
+  releaseResponse=[];await page.reload();await page.getByText('No matching Android APK release yet.').waitFor();assert.equal(await page.getByRole('link',{name:/Download (?:QA )?APK/}).count(),0);assert.equal(await page.getByRole('link',{name:'View GitHub releases'}).getAttribute('href'),releasesPage);
+  releaseStatus=503;await page.reload();await page.getByText("Couldn't check the latest APK.").waitFor();assert.equal(await page.getByRole('link',{name:/Download (?:QA )?APK/}).count(),0);
+  const stableTag='android-v1.2.3',stableApk='vault-tree-android-v1.2.3.apk',stableUrl=`${releasesPage}/download/${stableTag}/${stableApk}`;
+  releaseStatus=200;releaseResponse=[qaRelease,{tag_name:stableTag,draft:false,prerelease:false,published_at:'2026-12-28T06:00:00Z',assets:[{name:stableApk,state:'uploaded',size:1234,browser_download_url:stableUrl}]}];
+  await page.reload();await page.getByText('Stable release · 1.2.3').waitFor();assert.equal(await page.getByRole('link',{name:'Download APK'}).getAttribute('href'),stableUrl);
+  releaseResponse=[qaRelease];await page.reload();await page.getByRole('link',{name:'Download QA APK'}).waitFor();
+  console.log('PASS Android download: exact QA and stable links; empty/network fallback; desktop/mobile placement.');
+  const releaseRequestsBeforeAuth=releaseRequests;
   await page.getByRole('button',{name:'Create an account'}).click();
   await page.getByLabel('Email address').fill(mail);await page.getByLabel('Create a login password').fill(accountPassword);
   await page.getByRole('button',{name:'Create account',exact:true}).click();
@@ -76,6 +99,7 @@ try{
   await page.getByRole('button',{name:/Create encrypted vault/}).click();
   await page.getByRole('heading',{name:'Welcome to your vault.'}).waitFor({timeout:20000});
   await page.getByRole('heading',{name:'Your first page starts here'}).waitFor();
+  assert.equal(releaseRequests,releaseRequestsBeforeAuth,'No GitHub lookups from signed-in or unlocked vault');
   assert.ok(metadata?.wrapped_dek&&metadata?.verifier_ciphertext&&metadata?.kdf_params?.salt);
   assert.ok(!JSON.stringify(metadata).includes(master));
   await snap('02-home-empty-desktop');
